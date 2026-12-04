@@ -1,6 +1,7 @@
 import "./globals.css";
 import "leaflet/dist/leaflet.css";
 import { AppProviders } from "./app-providers";
+import PageTracker from "./page-tracker";
 
 export const metadata = {
   title: "Nighters",
@@ -11,7 +12,7 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body><AppProviders>{children}</AppProviders></body>
+      <body><AppProviders><PageTracker />{children}</AppProviders></body>
     </html>
   );
 }

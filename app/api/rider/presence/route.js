@@ -1,6 +1,7 @@
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
 import { requireRole } from "../../../../lib/auth.js";
 import { jsonError, readJson } from "../../../../lib/http.js";
+import { sendStaffPush } from "../../../../lib/staff-push.js";
 
 export const runtime = "nodejs";
 
@@ -60,7 +61,30 @@ export async function POST(request) {
     };
     const { error } = await supabase.from("rider_presence").upsert(row, { onConflict: "rider_id" });
     if (error) throw error;
-    return Response.json({ online: input.online }, { headers: { "Cache-Control": "no-store" } });
+
+    let dispatchWarning = null;
+    if (input.online) {
+      const { data: offers, error: dispatchError } = await supabase.rpc("process_rider_dispatch_queue");
+      if (dispatchError) {
+        console.error("Could not dispatch queued orders when a rider came online:", dispatchError.message);
+        dispatchWarning = "You are online, but queued delivery offers could not be refreshed.";
+      } else {
+        await Promise.all((offers || []).map(async (offer) => {
+          try {
+            await sendStaffPush(supabase, [offer.riderId], {
+              title: "New delivery offer",
+              body: `Order ${offer.orderNumber} · accept within 60 seconds`,
+              url: "/rider",
+              tag: `rider-offer-${offer.offerId}`
+            });
+          } catch (pushError) {
+            console.error("Could not notify a rider about a queued offer:", pushError.message);
+          }
+        }));
+      }
+    }
+
+    return Response.json({ online: input.online, dispatchWarning }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Could not update rider shift status:", error.message);
     return jsonError("Could not update the rider shift.", 500);

@@ -29,7 +29,7 @@ export async function GET(request) {
 
   const status = new URL(request.url).searchParams.get("status");
   let query = supabase.from("orders")
-    .select("id,order_number,customer_id,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,delivery_notes,items,subtotal_inr,gross_subtotal_inr,discount_inr,coupon_code,delivery_fee_inr,total_inr,payment_method,payment_status,status,workflow_status,rejection_reason,refund_status,refund_reference,refund_note,refund_updated_at,cod_cash_status,cod_cash_received_at,kitchen_settlement_status,kitchen_settled_at,rider_earning_inr,rider_payout_status,rider_paid_at,assigned_rider_id,created_at")
+    .select("id,order_number,customer_id,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,delivery_notes,items,subtotal_inr,gross_subtotal_inr,discount_inr,coupon_code,delivery_fee_inr,total_inr,payment_method,payment_status,status,workflow_status,rejection_reason,refund_status,refund_reference,refund_note,refund_updated_at,cod_cash_status,cod_cash_received_at,kitchen_settlement_status,kitchen_settled_at,rider_earning_inr,rider_payout_status,rider_paid_at,assigned_rider_id,rider_assignment_mode,created_at")
     .order("created_at", { ascending: false })
     .limit(100);
   if (status) {
@@ -43,8 +43,28 @@ export async function GET(request) {
     console.error("Could not load admin orders:", error.message);
     return jsonError("Could not load orders.", 500);
   }
+
+  const pendingRiderIds = new Map();
+  if (data.length) {
+    const { data: offers, error: offersError } = await supabase
+      .from("rider_order_offers")
+      .select("order_id,rider_id")
+      .in("order_id", data.map((order) => order.id))
+      .eq("state", "offered")
+      .gt("expires_at", new Date().toISOString());
+    if (offersError) {
+      console.error("Could not load pending rider offers:", offersError.message);
+      return jsonError("Could not load pending rider assignments.", 500);
+    }
+    for (const offer of offers || []) pendingRiderIds.set(offer.order_id, offer.rider_id);
+  }
+
   return Response.json({
-    orders: data.map((order) => ({ ...order, status: workflowStatus(order) }))
+    orders: data.map((order) => ({
+      ...order,
+      status: workflowStatus(order),
+      pending_rider_id: pendingRiderIds.get(order.id) || null
+    }))
   }, { headers: { "Cache-Control": "no-store" } });
 }
 

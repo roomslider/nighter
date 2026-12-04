@@ -64,6 +64,7 @@ create table if not exists public.orders (
   delivery_longitude double precision,
   delivery_notes text not null default '',
   assigned_rider_id uuid references auth.users(id) on delete set null,
+  rider_assignment_mode text not null default 'auto' check (rider_assignment_mode in ('auto', 'manual')),
   items jsonb not null,
   subtotal_inr integer not null check (subtotal_inr >= 0),
   delivery_fee_inr integer not null check (delivery_fee_inr = 29),
@@ -92,6 +93,10 @@ create table if not exists public.orders (
 alter table public.orders add column if not exists delivery_latitude double precision;
 alter table public.orders add column if not exists delivery_longitude double precision;
 alter table public.orders add column if not exists assigned_rider_id uuid references auth.users(id) on delete set null;
+alter table public.orders add column if not exists rider_assignment_mode text not null default 'auto';
+alter table public.orders drop constraint if exists orders_rider_assignment_mode_check;
+alter table public.orders add constraint orders_rider_assignment_mode_check
+  check (rider_assignment_mode in ('auto', 'manual'));
 -- Phase 1 additive migration for existing installations; it preserves legacy order status values.
 alter table public.orders add column if not exists workflow_status text;
 alter table public.orders add column if not exists rejection_reason text;
@@ -400,6 +405,9 @@ begin
     return jsonb_build_object('status', 'already_offered');
   end if;
 
+  update public.orders set rider_assignment_mode = 'auto' where id = p_order_id;
+  v_order.rider_assignment_mode := 'auto';
+
   if v_order.assigned_rider_id is not null then
     select p.rider_id into v_rider_id
     from public.rider_presence p
@@ -436,6 +444,7 @@ begin
       and not exists (
         select 1 from public.rider_order_offers x
         where x.order_id = p_order_id and x.rider_id = p.rider_id
+          and x.state in ('declined', 'timed_out')
       )
     order by case when v_order.delivery_latitude is not null and v_order.delivery_longitude is not null then
       6371 * 2 * asin(sqrt(
@@ -584,7 +593,11 @@ begin
   end if;
   update public.rider_order_offers set state = 'cancelled', responded_at = now()
     where order_id = p_order_id and state = 'offered';
-  update public.orders set assigned_rider_id = null, updated_at = now() where id = p_order_id;
+  update public.orders
+    set assigned_rider_id = null,
+        rider_assignment_mode = case when p_rider_id is null then 'auto' else 'manual' end,
+        updated_at = now()
+    where id = p_order_id;
   if p_rider_id is null then
     insert into public.rider_dispatch_queue(order_id) values (v_order.id)
     on conflict (order_id) do update set resolved_at = null;
@@ -968,3 +981,56 @@ create index if not exists customer_push_subscriptions_user_idx
 alter table public.customer_push_subscriptions enable row level security;
 revoke all on table public.customer_push_subscriptions from anon, authenticated;
 grant select, insert, update, delete on table public.customer_push_subscriptions to service_role;
+
+create table if not exists public.site_page_view_counts (
+  page_day date not null,
+  page_path text not null check (page_path ~ '^/[A-Za-z0-9/_-]{0,179}$' and page_path !~ '//'),
+  visits bigint not null default 0 check (visits >= 0),
+  updated_at timestamptz not null default now(),
+  primary key (page_day, page_path)
+);
+create index if not exists site_page_view_counts_path_day_idx
+  on public.site_page_view_counts (page_path, page_day desc);
+
+alter table public.site_page_view_counts enable row level security;
+revoke all on table public.site_page_view_counts from anon, authenticated;
+revoke all on table public.site_page_view_counts from service_role;
+
+create or replace function public.record_site_page_view(p_page_path text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if p_page_path is null or p_page_path !~ '^/[A-Za-z0-9/_-]{0,179}$' or p_page_path ~ '//' then
+    raise exception 'Invalid page path';
+  end if;
+
+  insert into public.site_page_view_counts (page_day, page_path, visits)
+  values ((now() at time zone 'Asia/Kolkata')::date, p_page_path, 1)
+  on conflict (page_day, page_path)
+  do update set visits = site_page_view_counts.visits + 1, updated_at = now();
+end;
+$$;
+revoke all on function public.record_site_page_view(text) from public, anon, authenticated;
+grant execute on function public.record_site_page_view(text) to service_role;
+
+create or replace function public.get_site_page_analytics(p_days integer default 14)
+returns table (day date, page_path text, visits bigint)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select
+    page_view.page_day as day,
+    page_view.page_path,
+    page_view.visits
+  from public.site_page_view_counts as page_view
+  where page_view.page_day >=
+      ((now() at time zone 'Asia/Kolkata')::date - (least(greatest(p_days, 1), 90) - 1))
+  order by 1, 2;
+$$;
+revoke all on function public.get_site_page_analytics(integer) from public, anon, authenticated;
+grant execute on function public.get_site_page_analytics(integer) to service_role;

@@ -140,11 +140,12 @@ export default function StaffPanel({ role }) {
       const now = Date.now();
       if (now - lastPresencePostedAt.current < 20000) return;
       try {
-        await api("/api/rider/presence", {
+        const presence = await api("/api/rider/presence", {
           method: "POST",
           body: JSON.stringify({ online: true, ...coordinatesFrom(position) })
         });
         lastPresencePostedAt.current = Date.now();
+        if (presence.dispatchWarning) setMessage(presence.dispatchWarning);
       } catch (error) {
         setMessage(`Location update failed: ${error.message}`);
       }
@@ -312,7 +313,7 @@ export default function StaffPanel({ role }) {
         });
       });
       const coordinates = coordinatesFrom(position);
-      await api("/api/rider/presence", {
+      const presence = await api("/api/rider/presence", {
         method: "POST",
         body: JSON.stringify({ online: true, ...coordinates })
       });
@@ -322,6 +323,7 @@ export default function StaffPanel({ role }) {
       setMessage([
         soundAvailable ? "" : "Sound is unavailable.",
         pushMessage,
+        presence.dispatchWarning,
         "You are online and sharing fresh location."
       ].filter(Boolean).join(" "));
     } catch (error) {

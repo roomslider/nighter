@@ -22,6 +22,49 @@ function LocationPicker({ onPick }) {
   return null;
 }
 
+function FullscreenControl() {
+  const map = useMap();
+  const [fullscreen, setFullscreen] = useState(false);
+
+  useEffect(() => {
+    const updateFullscreen = () => {
+      setFullscreen(document.fullscreenElement === map.getContainer());
+    };
+    document.addEventListener("fullscreenchange", updateFullscreen);
+    return () => document.removeEventListener("fullscreenchange", updateFullscreen);
+  }, [map]);
+
+  async function toggleFullscreen() {
+    const container = map.getContainer();
+    try {
+      if (document.fullscreenElement === container) {
+        await document.exitFullscreen();
+      } else {
+        await container.requestFullscreen();
+      }
+    } catch (error) {
+      console.error("Could not expand the map:", error);
+    }
+  }
+
+  return (
+    <div className="map-fullscreen-control">
+      <button
+        type="button"
+        aria-label={fullscreen ? "Exit full screen map" : "Expand map to full screen"}
+        title={fullscreen ? "Exit full screen" : "Expand map"}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggleFullscreen();
+        }}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        {fullscreen ? "Exit full screen" : "Expand map"}
+      </button>
+    </div>
+  );
+}
+
 function RoadRoute({ destination, origin, onDistance, onDuration, onStatus }) {
   const [route, setRoute] = useState(null);
 
@@ -97,9 +140,10 @@ export default function MapView({
   return (
     <MapContainer center={center} zoom={selected || rider || destination ? 14 : 5} scrollWheelZoom className="nighters-map">
       <MapController center={center} />
+      <FullscreenControl />
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
       />
       {mode === "pin" && <LocationPicker onPick={onPick} />}
       {destination && (

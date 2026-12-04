@@ -21,6 +21,55 @@ function pushKeyFromBase64(value) {
   return Uint8Array.from(bytes, (character) => character.charCodeAt(0));
 }
 
+function PageViewsChart({ daily }) {
+  const width = 760;
+  const height = 280;
+  const left = 48;
+  const right = 18;
+  const top = 24;
+  const bottom = 44;
+  const maxVisits = Math.max(1, ...daily.map((item) => item.visits));
+  const graphWidth = width - left - right;
+  const graphHeight = height - top - bottom;
+  const points = daily.map((item, index) => ({
+    ...item,
+    x: left + (daily.length <= 1 ? graphWidth / 2 : (index * graphWidth) / (daily.length - 1)),
+    y: top + graphHeight * (1 - item.visits / maxVisits)
+  }));
+  const ticks = Array.from(new Set([0, Math.round(maxVisits / 2), maxVisits]));
+  const dateLabels = Array.from(new Set([0, Math.floor((daily.length - 1) / 2), daily.length - 1]));
+
+  return (
+    <div className="admin-analytics-chart">
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Daily page views over the last 14 days">
+        {ticks.map((value) => {
+          const y = top + graphHeight * (1 - value / maxVisits);
+          return (
+            <g key={value}>
+              <line x1={left} y1={y} x2={width - right} y2={y} />
+              <text x={left - 10} y={y + 4} textAnchor="end">{value}</text>
+            </g>
+          );
+        })}
+        <polyline points={points.map((point) => `${point.x},${point.y}`).join(" ")} />
+        {points.map((point) => (
+          <circle key={point.date} cx={point.x} cy={point.y} r="3">
+            <title>{point.date}: {point.visits} page views</title>
+          </circle>
+        ))}
+        {dateLabels.map((index) => {
+          const point = points[index];
+          return point ? (
+            <text key={point.date} x={point.x} y={height - 12} textAnchor="middle">
+              {point.date.slice(5).replace("-", "/")}
+            </text>
+          ) : null;
+        })}
+      </svg>
+    </div>
+  );
+}
+
 export default function AdminPanel() {
   const [supabase, setSupabase] = useState(null);
   const [session, setSession] = useState(null);
@@ -30,6 +79,9 @@ export default function AdminPanel() {
   const [coupons, setCoupons] = useState([]);
   const [staff, setStaff] = useState([]);
   const [customers, setCustomers] = useState([]);
+  const [analytics, setAnalytics] = useState(null);
+  const [analyticsError, setAnalyticsError] = useState("");
+  const [analyticsBusy, setAnalyticsBusy] = useState(false);
   const [staffEmail, setStaffEmail] = useState("");
   const [staffRole, setStaffRole] = useState("kitchen");
   const [prices, setPrices] = useState({});
@@ -79,27 +131,54 @@ export default function AdminPanel() {
 
   async function loadAdminData() {
     if (session?.user.app_metadata?.role !== "admin") return;
-    try {
-      const [orderData, menuData, staffData, customerData, couponData] = await Promise.all([
-        api("/api/admin/orders"),
-        api("/api/admin/menu"),
-        api("/api/admin/staff"),
-        api("/api/admin/customers"),
-        api("/api/admin/coupons")
-      ]);
+    const results = await Promise.allSettled([
+      api("/api/admin/orders"),
+      api("/api/admin/menu"),
+      api("/api/admin/staff"),
+      api("/api/admin/customers"),
+      api("/api/admin/coupons"),
+      api("/api/admin/analytics")
+    ]);
+    const errors = [];
+    const [orderResult, menuResult, staffResult, customerResult, couponResult, analyticsResult] = results;
+    if (orderResult.status === "fulfilled") {
+      const orderData = orderResult.value;
       setOrders(orderData.orders);
+    } else errors.push(`Orders: ${orderResult.reason.message}`);
+    if (menuResult.status === "fulfilled") {
+      const menuData = menuResult.value;
       setMenu(menuData.items);
-      setStaff(staffData.staff);
-      setCustomers(customerData.customers);
-      setCoupons(couponData.coupons);
       setPrices(Object.fromEntries(menuData.items.map((item) => [item.id, item.price_inr ?? ""])));
-      setMessage("");
-    } catch (error) {
-      setMessage(error.message);
+    } else errors.push(`Menu: ${menuResult.reason.message}`);
+    if (staffResult.status === "fulfilled") setStaff(staffResult.value.staff);
+    else errors.push(`Staff: ${staffResult.reason.message}`);
+    if (customerResult.status === "fulfilled") setCustomers(customerResult.value.customers);
+    else errors.push(`Customers: ${customerResult.reason.message}`);
+    if (couponResult.status === "fulfilled") setCoupons(couponResult.value.coupons);
+    else errors.push(`Coupons: ${couponResult.reason.message}`);
+    if (analyticsResult.status === "fulfilled") {
+      setAnalytics(analyticsResult.value);
+      setAnalyticsError("");
+    } else {
+      setAnalyticsError(analyticsResult.reason.message);
+      errors.push(`Analytics: ${analyticsResult.reason.message}`);
     }
+    setMessage(errors.length ? `Some admin data could not be loaded. ${errors.join(" ")}` : "");
   }
 
   useEffect(() => { loadAdminData(); }, [session]);
+
+  async function refreshAnalytics() {
+    setAnalyticsBusy(true);
+    setAnalyticsError("");
+    try {
+      setAnalytics(await api("/api/admin/analytics"));
+    } catch (error) {
+      setAnalyticsError(error.message);
+    } finally {
+      setAnalyticsBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (session?.user.app_metadata?.role !== "admin") return;
@@ -240,7 +319,9 @@ export default function AdminPanel() {
         body: JSON.stringify({ orderId: order.id, riderId: riderId || null })
       });
       await loadAdminData();
-      setMessage(riderId ? "Rider offer sent; waiting for acceptance." : "Assignment cleared; automatic dispatch restarted.");
+      setMessage(riderId
+        ? "Manual rider offer sent; the rider must accept it."
+        : "Auto-assign enabled. The nearest available rider will receive an offer.");
     } catch (error) {
       setMessage(error.message);
     }
@@ -362,6 +443,12 @@ export default function AdminPanel() {
       !["rejected", "cancelled"].includes(order.status) &&
       order.cod_cash_status !== "received_by_admin")
     .reduce((sum, order) => sum + order.total_inr, 0);
+  const menuGroups = Array.from(menu.reduce((groups, item) => {
+    const category = item.category || "Other";
+    if (!groups.has(category)) groups.set(category, []);
+    groups.get(category).push(item);
+    return groups;
+  }, new Map()));
   return (
     <main className="portal">
       <a href="/">← Back to Nighters</a>
@@ -384,7 +471,6 @@ export default function AdminPanel() {
       ) : (
         <>
           <section className="portal-card portal-row">
-            <span>Signed in as <strong>{session.user.email}</strong></span>
             <button onClick={signOut}>Sign out</button>
           </section>
           <section className="portal-card">
@@ -392,6 +478,15 @@ export default function AdminPanel() {
             <p className="portal-muted">Enable Web Push for kitchen orders unacknowledged after 60 seconds and accepted orders still waiting for a rider.</p>
             <button onClick={enableAdminAlerts}>Enable admin alerts</button>
           </section>
+          <nav className="admin-nav" aria-label="Admin sections">
+            <a href="#admin-orders">Orders</a>
+            <a href="#admin-customers">Customers</a>
+            <a href="#admin-menu">Menu &amp; prices</a>
+            <a href="#admin-analytics">Analytics</a>
+            <a href="#admin-reviews">Reviews</a>
+            <a href="#admin-coupons">Coupons</a>
+            <a href="#admin-staff">Staff</a>
+          </nav>
           <section className="portal-stats" aria-label="Today's operations">
             <article className="portal-card"><span>Today's orders</span><strong>{todayOrders.length}</strong></article>
             <article className="portal-card"><span>Today's delivered sales</span><strong>₹{todaySales}</strong></article>
@@ -399,22 +494,55 @@ export default function AdminPanel() {
             <article className="portal-card"><span>Online riders</span><strong>{onlineRiderCount}</strong></article>
             <article className="portal-card"><span>COD cash outstanding</span><strong>₹{codPendingTotal}</strong></article>
           </section>
-          <h2>Customers</h2>
-          <section className="portal-list">
-            {customers.map((customer) => (
-              <article className="portal-card" key={customer.id}>
-                <strong>{customer.name || "Name not set"}</strong>
-                {customer.username && <p className="portal-muted">@{customer.username}</p>}
-                {customer.email && <p>{customer.email}</p>}
-                {customer.phone && <p>{customer.phone}</p>}
-                {(customer.age !== null && customer.age !== undefined) && <p className="portal-muted">Age: {customer.age}</p>}
-                {customer.provider && <p className="portal-muted">Sign-in: {customer.provider}</p>}
-              </article>
-            ))}
-            {!customers.length && <p className="portal-muted">No customer accounts found yet.</p>}
-          </section>
-          <h2>Orders</h2>
-          <section className="portal-list">
+          <details className="admin-section" id="admin-analytics">
+            <summary className="admin-section-summary">
+              <span><strong>Site analytics</strong><small>Page views by day and page · last 14 days</small></span>
+              <span className="admin-section-count">{analytics ? `${analytics.total} page views` : "Loading analytics"}</span>
+            </summary>
+            <section className="admin-section-content">
+              {analyticsError && <p className="portal-error" role="status">{analyticsError}</p>}
+              {analytics ? (
+                <>
+                  <div className="portal-stats admin-analytics-stats">
+                    <article className="portal-card"><span>Page views · 14 days</span><strong>{analytics.total}</strong></article>
+                    <article className="portal-card"><span>Home page views · 14 days</span><strong>{analytics.pages.find((page) => page.path === "/")?.visits || 0}</strong></article>
+                    <article className="portal-card"><span>Pages visited</span><strong>{analytics.pages.length}</strong></article>
+                  </div>
+                  <article className="portal-card admin-analytics-card">
+                    <div className="portal-row">
+                      <strong>Daily page views</strong>
+                      <button disabled={analyticsBusy} onClick={refreshAnalytics}>
+                        {analyticsBusy ? "Refreshing…" : "Refresh"}
+                      </button>
+                    </div>
+                    <PageViewsChart daily={analytics.daily} />
+                  </article>
+                  <article className="portal-card">
+                    <h3>Page visits</h3>
+                    <div className="admin-analytics-pages">
+                      {analytics.pages.map((page) => (
+                        <div className="portal-row" key={page.path}>
+                          <span>{page.path === "/" ? "Home" : page.path}</span>
+                          <strong>{page.visits}</strong>
+                        </div>
+                      ))}
+                      {!analytics.pages.length && <p className="portal-muted">No page views recorded yet.</p>}
+                    </div>
+                  </article>
+                </>
+              ) : !analyticsError ? (
+                <p className="portal-muted">Loading page analytics…</p>
+              ) : (
+                <button disabled={analyticsBusy} onClick={refreshAnalytics}>Retry analytics</button>
+              )}
+            </section>
+          </details>
+          <details className="admin-section" id="admin-orders" open>
+            <summary className="admin-section-summary">
+              <span><strong>Orders</strong><small>Manage orders, payments, and automatic or manual rider dispatch</small></span>
+              <span className="admin-section-count">{orders.length} recent · {pendingOrderCount} active</span>
+            </summary>
+            <section className="portal-list admin-section-content">
             {orders.map((order) => (
               <article className="portal-card" key={order.id}>
                 <div className="portal-row">
@@ -480,36 +608,95 @@ export default function AdminPanel() {
                 <select aria-label={`Update status for ${order.order_number}`} value={order.status} disabled={!NEXT_ORDER_STATUSES[order.status]?.length} onChange={(event) => updateStatus(order, event.target.value)}>
                   {[order.status, ...(NEXT_ORDER_STATUSES[order.status] || [])].map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}
                 </select>
-                <label>Rider
-                  <select aria-label={`Assign rider for ${order.order_number}`} value={order.assigned_rider_id || ""} disabled={!["accepted", "preparing", "ready"].includes(order.status)} onChange={(event) => assignRider(order, event.target.value)}>
-                    <option value="">Unassigned</option>
+                <label className="admin-rider-assignment">Rider assignment
+                  <select
+                    aria-label={`Rider assignment for ${order.order_number}`}
+                    value={order.rider_assignment_mode === "manual"
+                      ? order.assigned_rider_id || order.pending_rider_id || "auto"
+                      : "auto"}
+                    disabled={!["accepted", "preparing", "ready"].includes(order.status) || busy}
+                    onChange={(event) => assignRider(order, event.target.value === "auto" ? "" : event.target.value)}
+                  >
+                    <option value="auto">Auto-assign · nearest available</option>
                     {staff.filter((member) => member.role === "rider").map((rider) => (
                       <option key={rider.id} value={rider.id}>{rider.email} — {rider.online ? "online" : "offline"}</option>
                     ))}
                   </select>
+                  {order.assigned_rider_id && order.rider_assignment_mode === "auto" &&
+                    <small className="portal-muted">Auto-accepted by rider {staff.find((member) => member.id === order.assigned_rider_id)?.email || ""}</small>}
                 </label>
               </article>
             ))}
-          </section>
-          <h2>Menu and prices</h2>
-          <section className="portal-list">
-            {menu.map((item) => (
-              <article className="portal-card portal-row" key={item.id}>
-                <div>
-                  <strong>{item.name}</strong>
-                  <p className="portal-muted">{item.category}{item.subcategory ? ` · ${item.subcategory}` : ""}{item.quote_only ? " · Price on request" : ""}</p>
-                </div>
-                <div className="portal-form">
-                  <input aria-label={`Price for ${item.name}`} type="number" min="0" step="1" value={prices[item.id]} onChange={(event) => setPrices({ ...prices, [item.id]: event.target.value })} placeholder={item.quote_only ? "Set price (₹)" : "Price (₹)"} />
-                  <label><input type="checkbox" checked={item.active} onChange={(event) => setMenu(menu.map((entry) => entry.id === item.id ? { ...entry, active: event.target.checked } : entry))} /> Available</label>
-                  <button onClick={() => updateMenu(item)}>Save</button>
-                </div>
-              </article>
-            ))}
-          </section>
-          <StaffReviews accessToken={session.access_token} />
-          <h2>Coupons</h2>
-          <section className="portal-card">
+            {!orders.length && <p className="portal-muted">No orders found.</p>}
+            </section>
+          </details>
+          <details className="admin-section" id="admin-customers">
+            <summary className="admin-section-summary">
+              <span><strong>Customers</strong><small>Customer accounts and profile details</small></span>
+              <span className="admin-section-count">{customers.length} accounts</span>
+            </summary>
+            <section className="portal-list admin-section-content">
+              {customers.map((customer) => (
+                <article className="portal-card" key={customer.id}>
+                  <strong>{customer.name || "Name not set"}</strong>
+                  {customer.username && <p className="portal-muted">@{customer.username}</p>}
+                  {customer.email && <p>{customer.email}</p>}
+                  {customer.phone && <p>{customer.phone}</p>}
+                  {(customer.age !== null && customer.age !== undefined) && <p className="portal-muted">Age: {customer.age}</p>}
+                  {customer.provider && <p className="portal-muted">Sign-in: {customer.provider}</p>}
+                </article>
+              ))}
+              {!customers.length && <p className="portal-muted">No customer accounts found yet.</p>}
+            </section>
+          </details>
+          <details className="admin-section" id="admin-menu" open>
+            <summary className="admin-section-summary">
+              <span><strong>Menu &amp; prices</strong><small>Expand a category to edit item pricing and availability</small></span>
+              <span className="admin-section-count">{menu.length} items · {menuGroups.length} categories</span>
+            </summary>
+            <div className="admin-section-content admin-menu-groups">
+              {menuGroups.map(([category, items]) => (
+                <details className="admin-menu-category" key={category}>
+                  <summary>
+                    <strong>{category}</strong>
+                    <span>{items.length} items</span>
+                  </summary>
+                  <section className="admin-menu-items">
+                    {items.map((item) => (
+                      <article className="portal-card admin-menu-item" key={item.id}>
+                        <div className="admin-menu-info">
+                          <strong>{item.name}</strong>
+                          <p className="portal-muted">
+                            {item.subcategory || "General"}{item.quote_only ? " · Price on request" : ""}
+                          </p>
+                        </div>
+                        <div className="portal-form admin-menu-controls">
+                          <input aria-label={`Price for ${item.name}`} type="number" min="0" step="1" value={prices[item.id]} onChange={(event) => setPrices({ ...prices, [item.id]: event.target.value })} placeholder={item.quote_only ? "Set price (₹)" : "Price (₹)"} />
+                          <label><input type="checkbox" checked={item.active} onChange={(event) => setMenu(menu.map((entry) => entry.id === item.id ? { ...entry, active: event.target.checked } : entry))} /> Available</label>
+                          <button onClick={() => updateMenu(item)}>Save</button>
+                        </div>
+                      </article>
+                    ))}
+                  </section>
+                </details>
+              ))}
+            </div>
+          </details>
+          <details className="admin-section" id="admin-reviews">
+            <summary className="admin-section-summary">
+              <span><strong>Reviews</strong><small>Moderate customer feedback</small></span>
+              <span className="admin-section-count">Manage reviews</span>
+            </summary>
+            <div className="admin-section-content">
+              <StaffReviews accessToken={session.access_token} />
+            </div>
+          </details>
+          <details className="admin-section" id="admin-coupons">
+            <summary className="admin-section-summary">
+              <span><strong>Coupons</strong><small>Create and manage discounts</small></span>
+              <span className="admin-section-count">{coupons.length} codes</span>
+            </summary>
+            <section className="portal-card admin-section-content">
             <p className="portal-muted">Coupons apply to the items subtotal; the ₹150 minimum is checked after the discount. One code can be used per order, without a usage cap.</p>
             <form className="portal-form" onSubmit={saveCoupon}>
               <input
@@ -573,9 +760,14 @@ export default function AdminPanel() {
               ))}
               {!coupons.length && <p className="portal-muted">No coupons configured.</p>}
             </div>
-          </section>
-          <h2>Staff accounts</h2>
-          <section className="portal-card">
+            </section>
+          </details>
+          <details className="admin-section" id="admin-staff">
+            <summary className="admin-section-summary">
+              <span><strong>Staff accounts</strong><small>Manage admin, kitchen, and rider access</small></span>
+              <span className="admin-section-count">{staff.length} accounts · {onlineRiderCount} riders online</span>
+            </summary>
+            <section className="portal-card admin-section-content">
             <p className="portal-muted">The user must first sign in once with their email. Then assign their kitchen or rider role here.</p>
             <form className="portal-form" onSubmit={assignRole}>
               <input type="email" required value={staffEmail} onChange={(event) => setStaffEmail(event.target.value)} placeholder="Staff email" aria-label="Staff email" />
@@ -594,7 +786,8 @@ export default function AdminPanel() {
                 </div>
               ))}
             </div>
-          </section>
+            </section>
+          </details>
         </>
       )}
       {message && <p role="status" className="portal-muted">{message}</p>}
