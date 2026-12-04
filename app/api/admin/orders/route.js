@@ -41,6 +41,9 @@ export async function GET(request) {
   const { data, error } = await query;
   if (error) {
     console.error("Could not load admin orders:", error.message);
+    if (error.code === "42703" && error.message.includes("rider_assignment_mode")) {
+      return jsonError("The admin database schema is outdated. Run supabase/schema.sql in the Supabase SQL Editor.", 503);
+    }
     return jsonError("Could not load orders.", 500);
   }
 
