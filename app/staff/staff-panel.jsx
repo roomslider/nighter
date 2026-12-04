@@ -52,7 +52,6 @@ export default function StaffPanel({ role }) {
   const [offers, setOffers] = useState([]);
   const [riderHistory, setRiderHistory] = useState([]);
   const [shiftActive, setShiftActive] = useState(false);
-  const [networkOnline, setNetworkOnline] = useState(true);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [clock, setClock] = useState(Date.now());
   const watchIds = useRef(new Map());
@@ -93,19 +92,13 @@ export default function StaffPanel({ role }) {
   }, []);
 
   useEffect(() => {
-    const updateNetwork = () => setNetworkOnline(navigator.onLine);
-    updateNetwork();
     const updateInstallPrompt = (event) => {
       event.preventDefault();
       setInstallPrompt(event);
     };
-    window.addEventListener("online", updateNetwork);
-    window.addEventListener("offline", updateNetwork);
     window.addEventListener("beforeinstallprompt", updateInstallPrompt);
     const timer = window.setInterval(() => setClock(Date.now()), 1000);
     return () => {
-      window.removeEventListener("online", updateNetwork);
-      window.removeEventListener("offline", updateNetwork);
       window.removeEventListener("beforeinstallprompt", updateInstallPrompt);
       window.clearInterval(timer);
     };
@@ -140,6 +133,58 @@ export default function StaffPanel({ role }) {
       setMessage(error.message);
     }
   }
+
+  function watchRiderPresence() {
+    if (!navigator.geolocation || shiftWatchId.current !== null) return;
+    shiftWatchId.current = navigator.geolocation.watchPosition(async (position) => {
+      const now = Date.now();
+      if (now - lastPresencePostedAt.current < 20000) return;
+      try {
+        await api("/api/rider/presence", {
+          method: "POST",
+          body: JSON.stringify({ online: true, ...coordinatesFrom(position) })
+        });
+        lastPresencePostedAt.current = Date.now();
+      } catch (error) {
+        setMessage(`Location update failed: ${error.message}`);
+      }
+    }, async (error) => {
+      if (shiftWatchId.current !== null) navigator.geolocation.clearWatch(shiftWatchId.current);
+      shiftWatchId.current = null;
+      setShiftActive(false);
+      try {
+        await api("/api/rider/presence", {
+          method: "POST",
+          body: JSON.stringify({ online: false })
+        });
+      } catch (presenceError) {
+        setMessage(`${error.message || "Location sharing stopped."} Could not update your shift status: ${presenceError.message}`);
+        return;
+      }
+      setMessage(error.message || "Location sharing stopped. Your shift is now offline.");
+    }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+  }
+
+  useEffect(() => {
+    if (isKitchen || session?.user.app_metadata?.role !== "rider") return undefined;
+    let active = true;
+    api("/api/rider/presence").then((presence) => {
+      if (!active) return;
+      if (!presence.online) {
+        setShiftActive(false);
+        return;
+      }
+      setShiftActive(true);
+      lastPresencePostedAt.current = presence.updatedAt
+        ? new Date(presence.updatedAt).getTime()
+        : Date.now();
+      if (navigator.geolocation) watchRiderPresence();
+      setMessage("Your online shift was restored. Rider availability will stay fresh while location sharing is active.");
+    }).catch((error) => {
+      if (active) setMessage(error.message);
+    });
+    return () => { active = false; };
+  }, [session, isKitchen]);
 
   useEffect(() => {
     if (session?.user.app_metadata?.role !== expectedRole) return;
@@ -272,21 +317,7 @@ export default function StaffPanel({ role }) {
         body: JSON.stringify({ online: true, ...coordinates })
       });
       lastPresencePostedAt.current = Date.now();
-      shiftWatchId.current = navigator.geolocation.watchPosition(async (nextPosition) => {
-        const now = Date.now();
-        if (now - lastPresencePostedAt.current < 20000) return;
-        lastPresencePostedAt.current = now;
-        try {
-          await api("/api/rider/presence", {
-            method: "POST",
-            body: JSON.stringify({ online: true, ...coordinatesFrom(nextPosition) })
-          });
-        } catch (error) {
-          setMessage(`Location update failed: ${error.message}`);
-        }
-      }, (error) => {
-        setMessage(error.message || "Location sharing stopped; rider availability may become stale.");
-      }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+      watchRiderPresence();
       setShiftActive(true);
       setMessage([
         soundAvailable ? "" : "Sound is unavailable.",
@@ -301,19 +332,22 @@ export default function StaffPanel({ role }) {
   }
 
   async function endShift() {
+    setBusy(true);
     if (shiftWatchId.current !== null) navigator.geolocation?.clearWatch(shiftWatchId.current);
     shiftWatchId.current = null;
     setShiftActive(false);
-    if (!isKitchen) {
-      try {
+    try {
+      if (!isKitchen) {
         await api("/api/rider/presence", {
           method: "POST",
           body: JSON.stringify({ online: false })
         });
         setMessage("Shift ended. Rider availability is offline.");
-      } catch (error) {
-        setMessage(`Could not update online status: ${error.message}`);
       }
+    } catch (error) {
+      setMessage(`Could not update online status: ${error.message}`);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -507,7 +541,7 @@ export default function StaffPanel({ role }) {
   }
 
   const isAuthorized = session?.user.app_metadata?.role === expectedRole;
-  const pageTitle = isKitchen ? "Nighters kitchen" : "Nighters rider";
+  const pageTitle = isKitchen ? "Nighters kitchen" : "nightriders";
   const riderEarnings = riderHistory.reduce((total, order) => total + (order.earning_inr || 0), 0);
   const unpaidRiderEarnings = riderHistory.reduce((total, order) =>
     total + (order.payout_status === "paid" ? 0 : order.earning_inr || 0), 0);
@@ -536,8 +570,27 @@ export default function StaffPanel({ role }) {
         </header>
       ) : (
         <>
-          <a href="/">← Back to Nighters</a>
-          <h1>{pageTitle}</h1>
+          <header className="portal-kitchen-header">
+            <h1>{pageTitle}</h1>
+            {isAuthorized && (
+              <section className="portal-card kitchen-presence rider-presence">
+                <span>{busy ? "Updating…" : shiftActive ? "Online" : "Offline"}</span>
+                <button
+                  type="button"
+                  className="kitchen-toggle"
+                  role="switch"
+                  aria-checked={shiftActive}
+                  aria-label={`Rider ${shiftActive ? "online" : "offline"}`}
+                  disabled={busy}
+                  onClick={shiftActive ? endShift : startShift}
+                >
+                  <span />
+                </button>
+                {installPrompt && <button type="button" className="rider-sign-out" onClick={installApp}>Install app</button>}
+                <button type="button" className="rider-sign-out" onClick={signOut}>Sign out</button>
+              </section>
+            )}
+          </header>
         </>
       )}
       {!authReady ? <p>Loading account…</p> : !session ? (
@@ -556,38 +609,6 @@ export default function StaffPanel({ role }) {
         </section>
       ) : (
         <>
-          {!isKitchen && (
-            <>
-              <section className="portal-card portal-row">
-                <span>Signed in as <strong>{session.user.email}</strong></span>
-                <button onClick={signOut}>Sign out</button>
-              </section>
-              <section className="portal-card">
-                <div className="portal-row">
-                  <strong>{shiftActive ? "Rider online" : "Shift not started"}</strong>
-                  <button disabled={busy} onClick={shiftActive ? endShift : startShift}>
-                    {busy ? "Starting…" : shiftActive ? "End Shift" : "Start Shift"}
-                  </button>
-                  {installPrompt && <button onClick={installApp}>Install app</button>}
-                </div>
-                <p className={networkOnline ? "portal-success" : "portal-error"}>
-                  Network: {networkOnline ? "connected" : "offline"}.
-                  {!networkOnline && " Updates and dispatch responses need a connection."}
-                </p>
-                <p className="portal-muted">
-                  Sound: {typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext) ? "available" : "unavailable"} ·
-                  Notifications: {typeof Notification === "undefined" ? "unsupported" : Notification.permission} ·
-                  Location: {shiftActive ? "sharing" : "required to start a shift"}; keep this screen active for continuous updates.
-                </p>
-                {!shiftActive && <p className="portal-muted">Allow location access to become visible for nearby delivery offers.</p>}
-                {typeof navigator !== "undefined" && !navigator.wakeLock?.request &&
-                  <p className="portal-muted">Screen Wake Lock is not supported on this device.</p>}
-                {/iPhone|iPad|iPod/.test(typeof navigator !== "undefined" ? navigator.userAgent : "") &&
-                  !window.matchMedia?.("(display-mode: standalone)").matches &&
-                  <p className="portal-muted">Install on iOS: use Share → Add to Home Screen to enable web push.</p>}
-              </section>
-            </>
-          )}
           {!isKitchen && offers.length > 0 && (
             <section className="portal-list">
               <h2>Delivery offers</h2>

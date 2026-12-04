@@ -4,6 +4,34 @@ import { jsonError, readJson } from "../../../../lib/http.js";
 
 export const runtime = "nodejs";
 
+export async function GET(request) {
+  const access = await requireRole(request, ["rider"]);
+  if (access.response) return access.response;
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: presence, error } = await supabase
+      .from("rider_presence")
+      .select("online,latitude,longitude,updated_at")
+      .eq("rider_id", access.user.id)
+      .maybeSingle();
+    if (error) throw error;
+
+    const fresh = presence?.online === true &&
+      Date.now() - new Date(presence.updated_at).getTime() < 120000;
+    return Response.json({
+      online: fresh,
+      updatedAt: presence?.updated_at || null,
+      location: fresh && Number.isFinite(presence.latitude) && Number.isFinite(presence.longitude)
+        ? { latitude: presence.latitude, longitude: presence.longitude }
+        : null
+    }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("Could not load rider shift status:", error.message);
+    return jsonError("Could not load rider shift status.", 500);
+  }
+}
+
 export async function POST(request) {
   const access = await requireRole(request, ["rider"]);
   if (access.response) return access.response;

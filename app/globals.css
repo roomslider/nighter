@@ -26,6 +26,8 @@ button, input, textarea, select { font: inherit; }
 .portal-kitchen-header h1 { margin: 0; }
 .kitchen-presence { display: flex; align-items: center; justify-content: flex-start; gap: 12px; margin: 0; padding: 8px 12px; }
 .kitchen-presence > span { min-width: 62px; font-size: 16px; font-weight: 800; }
+.rider-presence { flex-wrap: nowrap; }
+.portal .rider-sign-out { padding: 8px 10px; border: 1px solid #45404e; background: #100f16; color: var(--text); }
 .portal .kitchen-toggle { position: relative; width: 58px; height: 34px; padding: 0; border: 1px solid #62596c; border-radius: 99px; background: #4a4353; color: inherit; transition: background .2s ease; }
 .portal .kitchen-toggle[aria-checked="true"] { border-color: #3ab878; background: #258f5b; }
 .portal .kitchen-toggle span { position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .2s ease; }
