@@ -1,0 +1,65 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useState } from "react";
+import styles from "./delivery-map.module.css";
+
+const MapView = dynamic(() => import("./map-view"), {
+  ssr: false,
+  loading: () => <div className={styles.loading}>Loading map…</div>
+});
+
+export default function DeliveryMap({
+  mode,
+  destination,
+  currentLocation,
+  pendingDestination,
+  rider,
+  kitchen,
+  onPick,
+  onDuration
+}) {
+  const [distance, setDistance] = useState(null);
+  const [duration, setDuration] = useState(null);
+  const [routeStatus, setRouteStatus] = useState("");
+
+  return (
+    <div className={styles.wrapper}>
+      <MapView
+        mode={mode}
+        destination={destination}
+        currentLocation={currentLocation}
+        pendingDestination={pendingDestination}
+        rider={rider}
+        kitchen={kitchen}
+        onPick={onPick}
+        onDistance={setDistance}
+        onDuration={(value) => {
+          setDuration(value);
+          onDuration?.(value);
+        }}
+        onRouteStatus={setRouteStatus}
+      />
+      {mode === "pin" ? (
+        <>
+          <p className={styles.caption}>
+            Blue marker: current location. Green marker: delivery pin. Tap the map to choose another delivery point.
+          </p>
+          {destination && <p className={styles.caption}>Delivery pin · {destination.latitude.toFixed(5)}, {destination.longitude.toFixed(5)}</p>}
+          {distance !== null && <p className={styles.caption}>Kitchen route · {(distance / 1000).toFixed(1)} km{duration !== null ? ` · ${Math.max(1, Math.ceil(duration / 60))} min road estimate` : ""}</p>}
+          {routeStatus && <p className={styles.error} role="status">{routeStatus}</p>}
+        </>
+      ) : (
+        <>
+          <div className={styles.legend}>
+            {destination && <span><i className={styles.destinationDot} /> Destination</span>}
+            {rider && <span><i className={styles.riderDot} /> Rider</span>}
+            {distance !== null && <span className={styles.distance}>Road distance · {(distance / 1000).toFixed(1)} km</span>}
+            {duration !== null && <span className={styles.distance}>Route · {Math.max(1, Math.ceil(duration / 60))} min</span>}
+          </div>
+          {routeStatus && <p className={styles.error} role="status">{routeStatus}</p>}
+        </>
+      )}
+    </div>
+  );
+}

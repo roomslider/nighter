@@ -1,0 +1,216 @@
+import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
+import { requireRole } from "../../../../lib/auth.js";
+import { jsonError, readJson } from "../../../../lib/http.js";
+import {
+  customerNotificationWarning,
+  notifyCustomerOrderStatusSafely
+} from "../../../../lib/customer-push.js";
+import { sendStaffPush } from "../../../../lib/staff-push.js";
+import {
+  canTransition,
+  firstName,
+  RIDER_EARNING_INR,
+  updateOrderWorkflow,
+  workflowStatus
+} from "../../../../lib/order-workflow.js";
+
+export const runtime = "nodejs";
+
+export async function GET(request) {
+  const access = await requireRole(request, ["rider"]);
+  if (access.response) return access.response;
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: orders, error } = await supabase
+      .from("orders")
+      .select("id,order_number,customer_name,delivery_address,delivery_latitude,delivery_longitude,status,workflow_status,created_at")
+      .eq("assigned_rider_id", access.user.id)
+      .in("workflow_status", ["accepted", "preparing", "ready", "picked_up", "out_for_delivery"])
+      .order("created_at", { ascending: true })
+      .limit(50);
+    if (error) throw error;
+
+    const { data: offers, error: offersError } = await supabase
+      .from("rider_order_offers")
+      .select("id,order_id,offered_at,expires_at,attempt")
+      .eq("rider_id", access.user.id)
+      .eq("state", "offered")
+      .gt("expires_at", new Date().toISOString())
+      .order("offered_at", { ascending: false });
+    if (offersError) throw offersError;
+    const { data: history, error: historyError } = await supabase
+      .from("orders")
+      .select("id,order_number,rider_earning_inr,rider_payout_status,rider_paid_at,created_at")
+      .eq("assigned_rider_id", access.user.id)
+      .eq("workflow_status", "delivered")
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (historyError) throw historyError;
+    const offerOrderIds = (offers || []).map((offer) => offer.order_id);
+    let orderById = new Map();
+    if (offerOrderIds.length) {
+      const { data: offerOrders, error: offerOrderError } = await supabase
+        .from("orders")
+        .select("id,order_number,customer_name,delivery_address")
+        .in("id", offerOrderIds)
+        .in("workflow_status", ["accepted", "preparing", "ready"]);
+      if (offerOrderError) throw offerOrderError;
+      orderById = new Map((offerOrders || []).map((order) => [order.id, order]));
+    }
+
+    const locationsByOrder = new Map();
+    const activeDeliveryIds = orders.filter((order) => workflowStatus(order) === "out_for_delivery").map((order) => order.id);
+    if (activeDeliveryIds.length) {
+      const { data: locations, error: locationError } = await supabase
+        .from("rider_locations")
+        .select("order_id,latitude,longitude,updated_at")
+        .in("order_id", activeDeliveryIds);
+      if (locationError) throw locationError;
+      for (const location of locations) locationsByOrder.set(location.order_id, location);
+    }
+    const adminPhone = (process.env.WHATSAPP_RECIPIENT_PHONE || "").replace(/\D/g, "");
+
+    return Response.json({
+      orders: orders.map((order) => ({
+        id: order.id,
+        order_number: order.order_number,
+        customer_first_name: firstName(order.customer_name),
+        delivery_address: order.delivery_address,
+        delivery_latitude: order.delivery_latitude,
+        delivery_longitude: order.delivery_longitude,
+        status: workflowStatus(order),
+        created_at: order.created_at,
+        rider_location: locationsByOrder.get(order.id) || null
+      })),
+      offers: (offers || []).flatMap((offer) => {
+        const order = orderById.get(offer.order_id);
+        return order ? [{
+          id: offer.id,
+          offered_at: offer.offered_at,
+          expires_at: offer.expires_at,
+          attempt: offer.attempt,
+          order: {
+            id: order.id,
+            order_number: order.order_number,
+            customer_first_name: firstName(order.customer_name),
+            delivery_address: order.delivery_address
+          }
+        }] : [];
+      }),
+      history: (history || []).map((order) => ({
+        id: order.id,
+        order_number: order.order_number,
+        earning_inr: order.rider_earning_inr,
+        payout_status: order.rider_payout_status,
+        paid_at: order.rider_paid_at,
+        created_at: order.created_at
+      })),
+      adminContactUrl: /^[1-9]\d{6,14}$/.test(adminPhone)
+        ? `https://wa.me/${adminPhone}`
+        : null
+    }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("Could not load rider orders:", error.message);
+    return jsonError("Could not load assigned deliveries.", 500);
+  }
+}
+
+export async function PATCH(request) {
+  const access = await requireRole(request, ["rider"]);
+  if (access.response) return access.response;
+  const input = await readJson(request);
+  if (typeof input?.offerId === "string" && ["accept", "decline"].includes(input.decision)) {
+    try {
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase.rpc("respond_to_rider_offer", {
+        p_offer_id: input.offerId,
+        p_rider_id: access.user.id,
+        p_accept: input.decision === "accept"
+      });
+      if (error) throw error;
+      if (data?.next?.status === "offered") {
+        try {
+          await sendStaffPush(supabase, [data.next.riderId], {
+            title: "New delivery offer",
+            body: `Order ${data.next.orderNumber} · accept within 60 seconds`,
+            url: "/rider",
+            tag: `rider-offer-${data.next.offerId}`
+          });
+        } catch (pushError) {
+          console.error("Could not notify the next rider:", pushError.message);
+        }
+      }
+      if (["accepted", "declined"].includes(data?.status)) {
+        return Response.json({ result: data });
+      }
+      const message = data?.status === "rider_unavailable"
+        ? "Your location is no longer fresh; the order was offered to the next rider."
+        : data?.status === "rider_busy"
+          ? "You already have another active delivery; the offer went to the next rider."
+          : data?.status === "expired"
+            ? "This delivery offer expired; the order is being reassigned."
+            : "This delivery offer is no longer available.";
+      return jsonError(message, 409);
+    } catch (error) {
+      console.error("Could not respond to rider offer:", error.message);
+      return jsonError("Could not respond to this delivery offer.", 500);
+    }
+  }
+  if (typeof input?.orderId !== "string" || !["picked_up", "out_for_delivery", "delivered"].includes(input.status)) {
+    return jsonError("Order ID or delivery status is invalid.", 400);
+  }
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: current, error: currentError } = await supabase
+      .from("orders")
+      .select("id,order_number,customer_id,status,workflow_status,delivery_latitude,delivery_longitude")
+      .eq("id", input.orderId)
+      .eq("assigned_rider_id", access.user.id)
+      .maybeSingle();
+    if (currentError) throw currentError;
+    if (!current) return jsonError("Assigned order not found.", 404);
+    const currentStatus = workflowStatus(current);
+    if (!canTransition(currentStatus, input.status)) {
+      return jsonError(`An order cannot move from ${currentStatus} to ${input.status}.`, 409);
+    }
+    if (input.status === "out_for_delivery" &&
+        (!Number.isFinite(current.delivery_latitude) || !Number.isFinite(current.delivery_longitude))) {
+      return jsonError("This order does not have a delivery pin.", 409);
+    }
+
+    let fields = {};
+    if (input.status === "delivered") {
+      fields = {
+        rider_earning_inr: RIDER_EARNING_INR,
+        rider_payout_status: "pending"
+      };
+    }
+
+    const order = await updateOrderWorkflow(supabase, current, input.status, {
+      expectedAssignedRiderId: access.user.id,
+      fields,
+      note: input.status === "delivered"
+        ? "Rider marked delivery complete."
+        : input.status === "out_for_delivery"
+          ? "Rider started delivery."
+          : "Rider picked up the order."
+    });
+    if (!order) return jsonError("Order status changed; reload and try again.", 409);
+    const customerNotification = await notifyCustomerOrderStatusSafely(
+      supabase,
+      current.customer_id,
+      current.order_number,
+      input.status
+    );
+    return Response.json({
+      order,
+      customerNotification,
+      notificationWarning: customerNotificationWarning(customerNotification)
+    });
+  } catch (error) {
+    console.error("Could not update rider delivery:", error.message);
+    return jsonError("Could not update this delivery.", 500);
+  }
+}

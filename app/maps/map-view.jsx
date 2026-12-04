@@ -1,0 +1,123 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { CircleMarker, MapContainer, Polyline, TileLayer, useMap, useMapEvents } from "react-leaflet";
+
+const DEFAULT_CENTER = [20.5937, 78.9629];
+
+function MapController({ center }) {
+  const map = useMap();
+  useEffect(() => {
+    if (center) map.setView(center, Math.max(map.getZoom(), 14));
+  }, [center, map]);
+  return null;
+}
+
+function LocationPicker({ onPick }) {
+  useMapEvents({
+    click(event) {
+      onPick({ latitude: event.latlng.lat, longitude: event.latlng.lng });
+    }
+  });
+  return null;
+}
+
+function RoadRoute({ destination, origin, onDistance, onDuration, onStatus }) {
+  const [route, setRoute] = useState(null);
+
+  useEffect(() => {
+    if (!destination || !origin) {
+      setRoute(null);
+      onDistance(null);
+      onDuration?.(null);
+      onStatus("");
+      return;
+    }
+    const controller = new AbortController();
+    const loadRoute = async () => {
+      try {
+        onStatus("");
+        const url = new URL(
+          `https://router.project-osrm.org/route/v1/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`
+        );
+        url.search = new URLSearchParams({
+          alternatives: "true",
+          overview: "full",
+          geometries: "geojson",
+          steps: "false"
+        }).toString();
+        const response = await fetch(url, { signal: controller.signal });
+        const result = await response.json();
+        if (!response.ok || result.code !== "Ok" || !result.routes?.[0]) {
+          throw new Error("Road route is unavailable right now.");
+        }
+        const nextRoute = result.routes.reduce((shortest, candidate) =>
+          candidate.distance < shortest.distance ? candidate : shortest
+        );
+        setRoute(nextRoute.geometry.coordinates.map(([longitude, latitude]) => [latitude, longitude]));
+        onDistance(nextRoute.distance);
+        onDuration?.(nextRoute.duration);
+      } catch (routeError) {
+        if (routeError.name !== "AbortError") {
+          setRoute(null);
+          onDistance(null);
+          onStatus("Could not load the road route. The markers still show both locations.");
+        }
+      }
+    };
+    loadRoute();
+    return () => controller.abort();
+  }, [destination?.latitude, destination?.longitude, origin?.latitude, origin?.longitude, onDistance, onDuration, onStatus]);
+
+  return route && <Polyline positions={route} pathOptions={{ color: "#e03932", weight: 5, opacity: 0.9 }} />;
+}
+
+export default function MapView({
+  mode,
+  destination,
+  currentLocation,
+  pendingDestination,
+  rider,
+  kitchen,
+  onPick,
+  onDistance,
+  onDuration,
+  onRouteStatus
+}) {
+  const selected = mode === "pin" ? destination : null;
+  const center = useMemo(() => {
+    if (mode === "pin" && currentLocation) return [currentLocation.latitude, currentLocation.longitude];
+    if (selected) return [selected.latitude, selected.longitude];
+    if (rider) return [rider.latitude, rider.longitude];
+    if (destination) return [destination.latitude, destination.longitude];
+    if (kitchen) return [kitchen.latitude, kitchen.longitude];
+    return DEFAULT_CENTER;
+  }, [mode, currentLocation?.latitude, currentLocation?.longitude, selected?.latitude, selected?.longitude, destination?.latitude, destination?.longitude, rider?.latitude, rider?.longitude, kitchen?.latitude, kitchen?.longitude]);
+
+  return (
+    <MapContainer center={center} zoom={selected || rider || destination ? 14 : 5} scrollWheelZoom className="nighters-map">
+      <MapController center={center} />
+      <TileLayer
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+      />
+      {mode === "pin" && <LocationPicker onPick={onPick} />}
+      {destination && (
+        <CircleMarker center={[destination.latitude, destination.longitude]} radius={9} pathOptions={{ color: "#146c43", fillColor: "#2ca66f", fillOpacity: 1 }} />
+      )}
+      {currentLocation && (
+        <CircleMarker center={[currentLocation.latitude, currentLocation.longitude]} radius={5} pathOptions={{ color: "#ffffff", weight: 2, fillColor: "#4285f4", fillOpacity: 1 }} />
+      )}
+      {pendingDestination && (
+        <CircleMarker center={[pendingDestination.latitude, pendingDestination.longitude]} radius={10} pathOptions={{ color: "#b65a00", fillColor: "#ff8a1f", fillOpacity: 1 }} />
+      )}
+      {rider && (
+        <CircleMarker center={[rider.latitude, rider.longitude]} radius={9} pathOptions={{ color: "#174ea6", fillColor: "#4285f4", fillOpacity: 1 }} />
+      )}
+      {kitchen && (
+        <CircleMarker center={[kitchen.latitude, kitchen.longitude]} radius={9} pathOptions={{ color: "#c52a22", fillColor: "#e03932", fillOpacity: 1 }} />
+      )}
+      {(mode === "track" || mode === "pin") && <RoadRoute destination={destination} origin={rider || kitchen} onDistance={onDistance} onDuration={onDuration} onStatus={onRouteStatus} />}
+    </MapContainer>
+  );
+}

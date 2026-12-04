@@ -1,0 +1,19 @@
+{
+  "name": "Nighters",
+  "short_name": "Nighters",
+  "description": "Late-night food and essentials delivery for Indore",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0d0d12",
+  "theme_color": "#0d0d12",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg",
+      "sizes": "1024x1024",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

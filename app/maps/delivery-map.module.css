@@ -1,0 +1,54 @@
+.wrapper {
+  display: grid;
+  gap: 8px;
+}
+
+.loading {
+  min-height: 300px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: #f0eee9;
+}
+
+.caption,
+.error {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.error {
+  color: #a3211b;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.destinationDot {
+  background: #2ca66f;
+}
+
+.riderDot {
+  background: #4285f4;
+}
+
+.distance {
+  font-weight: 700;
+}

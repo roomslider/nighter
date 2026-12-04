@@ -1,0 +1,80 @@
+.usernameHint {
+  flex: 1 1 100%;
+  margin: -5px 0 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.addressSection {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 12px;
+}
+
+.addressHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.addressHeader h2,
+.addressHeader p {
+  margin: 0;
+}
+
+.addressHeader p {
+  margin-top: 4px;
+}
+
+.addressCard {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid #45404e;
+  border-radius: 12px;
+}
+
+.addressFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.addressFields label {
+  display: grid;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.addressFields input,
+.addressFields select,
+.addressFields textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+.addressFields textarea {
+  min-height: 92px;
+  resize: vertical;
+}
+
+.addressWide {
+  grid-column: 1 / -1;
+}
+
+.addressCard > button {
+  justify-self: end;
+}
+
+@media (max-width: 600px) {
+  .addressFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .addressWide {
+    grid-column: auto;
+  }
+}

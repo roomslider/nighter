@@ -1,0 +1,93 @@
+.signInBox {
+  margin: 0 0 16px;
+  padding: 14px;
+  border: 1px solid #45404e;
+  border-radius: 12px;
+  background: #100f16;
+}
+
+.signInBox h3,
+.signInBox p,
+.locationPicker p {
+  margin: 0 0 8px;
+}
+
+.signInFields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.signInFields input {
+  min-width: 0;
+  min-height: 44px;
+  flex: 1 1 200px;
+  padding: 10px 12px;
+  border: 1px solid #45404e;
+  border-radius: 10px;
+  background: #100f16;
+  color: inherit;
+}
+
+.signInFields button,
+.locationPicker > button {
+  min-height: 44px;
+  padding: 9px 13px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(100deg, #ff8a1f, #9850ff);
+  color: #160e1d;
+  font-weight: 700;
+}
+
+.signInFields button:disabled,
+.locationPicker > button:disabled {
+  opacity: 0.6;
+}
+
+.locationPicker {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.locationMessage {
+  margin: 0;
+  color: #f3e9fa;
+  font-size: 13px;
+}
+
+.locationActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.locationActions button {
+  min-height: 44px;
+  padding: 9px 13px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(100deg, #ff8a1f, #9850ff);
+  color: #160e1d;
+  font-weight: 700;
+}
+
+.locationActions button:last-child {
+  border: 1px solid #45404e;
+  background: transparent;
+  color: inherit;
+}
+
+@media (max-width: 560px) {
+  .signInFields {
+    display: grid;
+  }
+
+  .signInFields input,
+  .signInFields button,
+  .locationPicker > button,
+  .locationActions button {
+    width: 100%;
+  }
+}

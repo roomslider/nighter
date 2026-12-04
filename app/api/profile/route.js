@@ -1,0 +1,203 @@
+import { requireCustomer } from "../../../lib/auth.js";
+import { jsonError, readJson } from "../../../lib/http.js";
+import { getSupabaseAdmin } from "../../../lib/supabase-admin.js";
+
+export const runtime = "nodejs";
+
+const ADDRESS_TYPES = ["home", "office", "college", "pg", "hostel", "other"];
+const ADDRESS_LABELS = {
+  home: "Home",
+  office: "Office",
+  college: "College",
+  pg: "PG",
+  hostel: "Hostel"
+};
+
+function clean(value, max) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function normalizePhone(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  const local = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+  return /^[6-9]\d{9}$/.test(local) ? local : "";
+}
+
+function normalizeAddresses(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 8) return null;
+  const addresses = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") return null;
+    const type = clean(entry.type, 20).toLowerCase();
+    const label = type === "other" ? clean(entry.label, 40) : ADDRESS_LABELS[type];
+    const flatRoom = clean(entry.flatRoom, 120);
+    const area = clean(entry.area || entry.address, 300);
+    const landmark = clean(entry.landmark, 120);
+    const address = [flatRoom, area, landmark].filter(Boolean).join(", ");
+    const hasLatitude = entry.latitude != null;
+    const hasLongitude = entry.longitude != null;
+    if (!ADDRESS_TYPES.includes(type) || !label || area.length < 2) return null;
+    if (hasLatitude !== hasLongitude) return null;
+    const normalized = { type, label, flatRoom, area, landmark, address };
+    if (hasLatitude) {
+      if (typeof entry.latitude !== "number" || !Number.isFinite(entry.latitude) ||
+          entry.latitude < -90 || entry.latitude > 90 ||
+          typeof entry.longitude !== "number" || !Number.isFinite(entry.longitude) ||
+          entry.longitude < -180 || entry.longitude > 180) return null;
+      normalized.latitude = entry.latitude;
+      normalized.longitude = entry.longitude;
+    }
+    addresses.push(normalized);
+  }
+  return addresses;
+}
+
+export async function GET(request) {
+  const access = await requireCustomer(request);
+  if (access.response) return access.response;
+  const user = access.user;
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from("customer_profiles")
+      .select("username,full_name,phone,age,addresses")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (error) throw error;
+    return Response.json({
+      profile: data || null,
+      account: {
+        name: user.user_metadata?.full_name || user.user_metadata?.name || "",
+        email: user.email || "",
+        phone: normalizePhone(user.phone || user.user_metadata?.phone || "")
+      }
+    });
+  } catch (error) {
+    console.error("Could not load customer profile:", error.message);
+    return jsonError("Could not load your profile.", 500);
+  }
+}
+
+export async function POST(request) {
+  const access = await requireCustomer(request);
+  if (access.response) return access.response;
+  const user = access.user;
+
+  const input = await readJson(request);
+  if (!input || typeof input !== "object") return jsonError("Invalid profile data.", 400);
+  const fullName = clean(input.fullName || input.name, 80);
+  const phone = normalizePhone(input.phone);
+  const age = input.age === "" || input.age == null ? null : Number(input.age);
+  const username = clean(input.username, 30).toLowerCase();
+  const addresses = normalizeAddresses(input.addresses);
+  if (fullName.length < 2) return jsonError("Enter your name.", 400);
+  if (!phone) return jsonError("Enter a valid 10-digit Indian mobile number.", 400);
+  if (!addresses) return jsonError("Add 1 to 8 valid delivery addresses.", 400);
+  if (age !== null && (!Number.isInteger(age) || age < 13 || age > 120)) {
+    return jsonError("Enter a valid age.", 400);
+  }
+  if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(username)) {
+    return jsonError("Username must be 3-30 characters and use letters, numbers, dots, hyphens or underscores.", 400);
+  }
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from("customer_profiles")
+      .upsert({
+        id: user.id,
+        username,
+        full_name: fullName,
+        phone,
+        age,
+        addresses,
+        updated_at: new Date().toISOString()
+      }, { onConflict: "id" })
+      .select("username,full_name,phone,age,addresses")
+      .single();
+    if (error) {
+      if (error.code === "23505") return jsonError("That username is already taken.", 409);
+      throw error;
+    }
+    return Response.json({ profile: data });
+  } catch (error) {
+    console.error("Could not save customer profile:", error.message);
+    return jsonError("Could not save your profile.", 500);
+  }
+}
+
+export async function PATCH(request) {
+  const access = await requireCustomer(request);
+  if (access.response) return access.response;
+  const user = access.user;
+
+  const input = await readJson(request);
+  if (!input || typeof input !== "object") return jsonError("Invalid address data.", 400);
+  const fullName = clean(input.fullName, 80);
+  const phone = normalizePhone(input.phone);
+  const [address] = normalizeAddresses([input.address]) || [];
+  if (fullName.length < 2) return jsonError("Enter your name before saving this address.", 400);
+  if (!phone) return jsonError("Enter a valid 10-digit Indian mobile number.", 400);
+  if (!address) return jsonError("Enter a valid delivery address.", 400);
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: current, error: loadError } = await supabase
+      .from("customer_profiles")
+      .select("id,username,full_name,phone,age,addresses")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (loadError) throw loadError;
+
+    const addresses = Array.isArray(current?.addresses) ? current.addresses : [];
+    const addressKey = (entry) =>
+      `${entry.type}:${entry.label}:${entry.flatRoom || ""}:${entry.area || entry.address}:${entry.landmark || ""}`
+        .replace(/\s+/g, " ")
+        .toLowerCase();
+    const existingIndex = addresses.findIndex((entry) =>
+      entry && typeof entry === "object" && addressKey(entry) === addressKey(address));
+    if (existingIndex < 0 && addresses.length >= 8) {
+      return jsonError("Your profile already has 8 saved addresses. Remove one from Profile first.", 409);
+    }
+    const nextAddresses = [...addresses];
+    if (existingIndex >= 0) {
+      nextAddresses[existingIndex] = { ...nextAddresses[existingIndex], ...address };
+    } else {
+      nextAddresses.push(address);
+    }
+
+    const profileValues = {
+      full_name: fullName,
+      phone,
+      addresses: nextAddresses,
+      updated_at: new Date().toISOString()
+    };
+    const save = current
+      ? supabase
+        .from("customer_profiles")
+        .update(profileValues)
+        .eq("id", user.id)
+        .select("username,full_name,phone,age,addresses")
+        .single()
+      : supabase
+        .from("customer_profiles")
+        .insert({
+          id: user.id,
+          username: `nighter_${user.id.replaceAll("-", "").slice(0, 20)}`,
+          age: null,
+          ...profileValues
+        })
+        .select("username,full_name,phone,age,addresses")
+        .single();
+    const { data, error } = await save;
+    if (error) {
+      if (error.code === "23505") return jsonError("Could not create your profile username. Please save your profile and retry.", 409);
+      throw error;
+    }
+    return Response.json({ profile: data });
+  } catch (error) {
+    console.error("Could not save checkout address to customer profile:", error.message);
+    return jsonError("Order saved, but the address could not be saved to your profile.", 500);
+  }
+}
