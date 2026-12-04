@@ -17,7 +17,7 @@ Nighters is a web-only Next.js application. Customers browse a single cafe's men
 | Maps | Leaflet and OpenStreetMap |
 | Online payments | Razorpay |
 | Staff/customer push alerts | Web Push with VAPID and `web-push` |
-| Background dispatch | Secured `/api/cron/dispatch` route; `vercel.json` requests a one-minute schedule |
+| Rider notification | Event-triggered offer when the order becomes ready |
 | WhatsApp | Existing server-side WhatsApp Business Cloud API integration |
 | PWA | `public/manifest.webmanifest`, `public/sw.js`; no Capacitor/native app |
 
@@ -85,9 +85,9 @@ Admin can also cancel eligible active orders. The server checks valid transition
 | Transition | Actor | Important rule |
 |---|---|---|
 | `pending_payment` → `placed` | Razorpay verification/webhook, or COD order path | Payment state is updated server-side |
-| `placed` → `accepted` | Kitchen or admin | Starts rider dispatch |
+| `placed` → `accepted` | Kitchen or admin | Order enters the kitchen workflow |
 | `placed` → `rejected` | Kitchen or admin | Rejection reason is mandatory |
-| `accepted` → `preparing` → `ready` | Kitchen | Status updates appear in the kitchen board |
+| `accepted` → `preparing` → `ready` | Kitchen | Ready status immediately starts rider dispatch |
 | `ready` → `picked_up` | Assigned rider | Rider must own the assignment |
 | `picked_up` → `out_for_delivery` | Assigned rider | Delivery location pin is required |
 | `out_for_delivery` → `delivered` | Assigned rider | Rider marks the handoff complete |
@@ -131,12 +131,12 @@ The code does not currently implement a full reporting/analytics suite, stock qu
    - **Ready:** `ready`
 4. Each card displays order number, customer first name, items, notes, and elapsed time since the order was placed.
 5. Kitchen actions:
-   - Accept a new order. This queues/starts rider dispatch.
+   - Accept a new order.
    - Reject a new order with a required reason.
    - Mark an accepted order as preparing.
-   - Mark a preparing order ready.
+   - Mark a preparing order ready; this immediately offers the delivery to an available rider and sends a push alert.
 6. A repeating sound runs while unacknowledged new orders remain and the page is visible. A persistent browser notification is shown when permission is granted; dismissing it allows it to be shown again on a subsequent refresh.
-7. The service worker can display a Web Push notification while the app is backgrounded. The cron route re-sends kitchen alerts for still-unacknowledged orders. Admins are alerted after the 60-second acknowledgement threshold.
+7. The service worker can display a Web Push notification while the app is backgrounded. The scheduled cron is disabled on Vercel Hobby, so repeated kitchen/admin overdue alerts are paused.
 8. Kitchen staff can open the per-order chat while the order is before pickup, and view/reply to customer reviews.
 
 Kitchen API responses intentionally exclude customer phone number and street address. The kitchen sees only the order information needed to prepare it.
@@ -153,14 +153,14 @@ Kitchen API responses intentionally exclude customer phone number and street add
 
 ### Automatic assignment
 
-1. When an order is accepted, the database trigger places it in `rider_dispatch_queue`; the kitchen/admin API may also start dispatch immediately.
+1. When the kitchen or admin marks an order ready, the API immediately calls `dispatch_next_rider` and sends the selected rider a push offer.
 2. The database function selects an online rider with a fresh location, no active delivery and no other open offer. Candidates are ordered by distance from the order's delivery pin.
 3. A rider gets one offer at a time. Offers expire after 60 seconds. The rider must accept or decline; an accepted offer sets `assigned_rider_id`.
-4. A decline, timeout, stale rider, or conflict moves the order to the next eligible rider or leaves it queued for retry.
-5. Admin gets a Web Push alert when an offer times out or no rider is available. Admin can manually offer the order to a fresh online rider or clear the offer and restart automatic dispatch.
+4. The rider must accept the offer in the rider panel. With the Vercel cron disabled, timed-out/offline offers are not automatically retried; admin can manually assign an available rider.
+5. Scheduled admin alerts for expired offers or unavailable riders are paused until an external scheduler is configured.
 6. Database row locks, advisory locks/trigger logic and unique indexes protect against assigning one rider to multiple active orders or creating multiple active offers for a rider under concurrent requests.
 
-Dispatch continues while the order is `accepted`, `preparing` or `ready`, so a kitchen status change does not discard an outstanding rider offer.
+Automatic rider dispatch starts only when the order reaches `ready`. Manual rider assignment remains available for accepted, preparing or ready orders.
 
 ### Pickup and delivery
 
@@ -195,7 +195,7 @@ Phase 2 database additions in `supabase/schema.sql` include:
 - Database functions for choosing the next rider, accepting/declining offers, admin assignment, cron processing and alert claiming.
 - A trigger and constraints/indexes for assignment concurrency.
 
-The retry endpoint is `/api/cron/dispatch` and requires `Authorization: Bearer <CRON_SECRET>`. `vercel.json` requests a run every minute. This does not run merely because the file exists: the application must be deployed to a host that runs this schedule, and the secret must be configured there. On Vercel, per-minute cron requires Pro or Enterprise; Hobby supports only daily jobs. The user chose an external scheduler; it still needs to be configured to call the endpoint every minute. No production deployment or external scheduler setup has been made.
+The secured retry/alert endpoint `/api/cron/dispatch` remains available and requires `Authorization: Bearer <CRON_SECRET>`, but it is no longer scheduled by Vercel. Rider offers are sent immediately when an order becomes ready. Automatic retries and repeated kitchen/admin overdue alerts remain paused unless an external scheduler is configured.
 
 ## 11. PWA, alerts and caching
 
@@ -294,7 +294,7 @@ The SQL additions are written with `IF NOT EXISTS`/`CREATE OR REPLACE` patterns 
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Staff and customer Web Push |
 | `NEXT_PUBLIC_KITCHEN_LATITUDE`, `NEXT_PUBLIC_KITCHEN_LONGITUDE` | Exact cafe map origin instead of approximate fallback |
 
-Web Push has no separate paid push vendor requirement, but VAPID configuration and browser permission are required. The user reports the current host is **Vercel Hobby**, which does not support a one-minute cron; dispatch retries and 60-second alert retries will not run reliably there. Upgrade to a supporting Vercel plan or configure an external scheduler to call the secured cron endpoint at least once per minute.
+Web Push has no separate paid push vendor requirement, but VAPID configuration and browser permission are required. The current **Vercel Hobby** plan does not support a one-minute cron. Ready-order rider offers are event-triggered; scheduled retries and repeated overdue alerts are paused.
 
 ## 17. What is implemented versus still pending
 
@@ -304,7 +304,7 @@ Web Push has no separate paid push vendor requirement, but VAPID configuration a
 - Server-validated order state transitions without delivery OTP verification.
 - Admin customer/staff/menu/order controls.
 - Kitchen role panel, three-column board, timer, accept/reject/prepare/ready actions and alerts.
-- Rider online/offline presence, fresh GPS, nearest-rider offer queue, accept/decline, timeout/retry and delivery status updates.
+- Rider online/offline presence, fresh GPS, ready-event rider offer, accept/decline and delivery status updates. Scheduled timeout retries are paused.
 - Web Push subscription/storage and staff notifications.
 - Customer opt-in push subscriptions and order-status notifications; notification failures no longer fail status updates.
 - PWA manifest/service-worker registration, static-only cache, notification click handling and Wake Lock.
@@ -319,9 +319,9 @@ Web Push has no separate paid push vendor requirement, but VAPID configuration a
 ### Not completed or not verified
 
 - Independently verify the reported Phase 1–5 Supabase migrations, apply Phase 6, and run authenticated end-to-end role tests.
-- Live concurrency/cron/push/chat/review/settlement/payout/coupon tests.
-- Production deployment; intentionally not performed.
-- Configure the chosen external scheduler to call the endpoint every minute.
+- Live concurrency/dispatch/push/chat/review/settlement/payout/coupon tests.
+- Verify the latest deploy-hook-triggered Vercel build and production site; the deployment remains unconfirmed.
+- Optionally configure an external scheduler if automatic offer retries and repeated kitchen/admin overdue alerts are needed.
 - Browser/device testing for install prompts, Web Push, sound, geolocation and Wake Lock.
 - Real Razorpay payment/refund test and live WhatsApp delivery/retry verification.
 - Legacy delivery OTP database columns remain unused; they were not dropped to avoid destructive data changes.
@@ -354,8 +354,8 @@ Web Push has no separate paid push vendor requirement, but VAPID configuration a
 | `app/api/customer/push-subscription/route.js`, `lib/customer-push.js`, `lib/web-push.js` | Customer push subscriptions and shared Web Push sender |
 | `app/chat/order-chat.jsx`, `app/api/orders/[id]/chat/route.js` | Stage-authorized order chat UI/API |
 | `app/reviews/order-review.jsx`, `app/reviews/staff-reviews.jsx`, `app/api/reviews/route.js` | Customer review and staff-reply UI/API |
-| `app/api/cron/dispatch/route.js` | Scheduled retries and staff alerts |
+| `app/api/cron/dispatch/route.js` | Optional externally scheduled retries and staff alerts |
 | `lib/auth.js`, `lib/order-workflow.js`, `lib/whatsapp.js`, `lib/staff-push.js` | Shared server authorization/workflow/integrations |
 | `supabase/schema.sql` | Base schema plus additive Phase 1–6 SQL |
 | `app/app-providers.jsx`, `app/layout.js`, `public/manifest.webmanifest`, `public/sw.js` | PWA setup |
-| `.env.example`, `vercel.json` | Configuration template and Vercel cron schedule |
+| `.env.example` | Configuration template |

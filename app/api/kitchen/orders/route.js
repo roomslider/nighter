@@ -78,7 +78,7 @@ export async function PATCH(request) {
     });
     if (!order) return jsonError("Order status changed; reload and try again.", 409);
     let dispatch = null;
-    if (input.status === "accepted") {
+    if (input.status === "ready") {
       try {
         const { data, error } = await supabase.rpc("dispatch_next_rider", { p_order_id: input.orderId });
         if (error) throw error;
