@@ -50,7 +50,7 @@ Supabase Auth supplies sessions. The role used for staff authorization is stored
 | Kitchen | Kitchen order projection and kitchen status actions |
 | Rider | Own shift/presence, offers, assigned deliveries and delivery actions |
 
-Customer login supports Google OAuth, email/phone plus password, and email sign-in links. The shared login page accepts only the configured return paths (`/`, `/cart`, `/account`, `/current-order`, `/profile`) and sends users back after login. Staff pages have their own sign-in entry and verify the assigned role before showing controls.
+Customer login supports Google OAuth, Google One Tap, email/phone plus password, and email sign-in links. Google One Tap requires `NEXT_PUBLIC_GOOGLE_CLIENT_ID` to match the Google client configured in Supabase. The shared login page accepts only the configured return paths (`/`, `/cart`, `/account`, `/current-order`, `/profile`) and sends users back after login. Staff pages have their own sign-in entry and verify the assigned role before showing controls.
 
 The UI role check is not the security boundary: server APIs also use `requireCustomer`, `requireAdmin`, or `requireRole`. APIs that use the Supabase service-role client validate the request role and return role-specific projections. Direct kitchen/rider reads of the full `orders` table are not granted by the customer/admin RLS policies.
 
@@ -286,6 +286,7 @@ The SQL additions are written with `IF NOT EXISTS`/`CREATE OR REPLACE` patterns 
 | Variable(s) | Used for |
 |---|---|
 | `NEXT_PUBLIC_SITE_URL` | Application origin/redirects |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Google One Tap Web client ID; same client must be enabled in Supabase Auth |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser Supabase Auth/client |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only API database operations; never expose to browser |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Razorpay checkout and webhook |
@@ -343,7 +344,7 @@ Web Push has no separate paid push vendor requirement, but VAPID configuration a
 | File | Responsibility |
 |---|---|
 | `app/home.jsx`, `app/cart/panel.jsx`, `app/account/panel.jsx` | Customer experience |
-| `app/login/panel.jsx`, `app/auth/google-login.jsx`, `app/auth/password-login.jsx` | Authentication |
+| `app/login/panel.jsx`, `app/auth/google-login.jsx`, `app/auth/google-one-tap.jsx`, `app/auth/password-login.jsx` | Authentication |
 | `app/admin/panel.jsx` | Admin UI |
 | `app/kitchen/page.js`, `app/staff/staff-panel.jsx` | Kitchen and rider panels |
 | `app/api/orders/route.js`, `app/api/profile/route.js` | Customer order/profile APIs |

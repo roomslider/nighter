@@ -8,6 +8,7 @@ import { useCart, useMenu } from "./app-providers";
 import { createBrowserClient } from "@supabase/ssr";
 import { dashboardPathForRole } from "../lib/role-routing.js";
 import GoogleLogin from "./auth/google-login";
+import GoogleOneTap from "./auth/google-one-tap";
 
 const HERO_LINES = [
   "Raat lambi, cravings stronger.",
@@ -45,6 +46,15 @@ export default function NightersHome() {
   const [showGoogleLogin, setShowGoogleLogin] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const showGoogleLoginFallback = useCallback(() => {
+    try {
+      if (localStorage.getItem("nighters-google-login-seen") !== "yes") {
+        setShowGoogleLogin(true);
+      }
+    } catch {
+      setShowGoogleLogin(true);
+    }
+  }, []);
 
   const lines = Object.values(cart);
   const itemCount = lines.reduce((total, line) => total + line.quantity, 0);
@@ -171,15 +181,7 @@ export default function NightersHome() {
       if (error) console.warn("Could not check the saved sign-in session.", error);
       setSession(data.session);
       setAuthReady(true);
-      if (!data.session) {
-        try {
-          if (localStorage.getItem("nighters-google-login-seen") !== "yes") {
-            setShowGoogleLogin(true);
-          }
-        } catch {
-          setShowGoogleLogin(true);
-        }
-      }
+      if (!data.session && !process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) showGoogleLoginFallback();
     }).catch((error) => {
       console.error("Could not check the saved sign-in session.", error);
       setAuthReady(true);
@@ -187,9 +189,10 @@ export default function NightersHome() {
     const { data: listener } = client.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
       setAuthReady(true);
+      if (nextSession) setShowGoogleLogin(false);
     });
     return () => listener.subscription.unsubscribe();
-  }, [requestLocation]);
+  }, [requestLocation, showGoogleLoginFallback]);
 
   const role = session?.user?.app_metadata?.role;
   const staffDashboard = role === "kitchen" || role === "rider"
@@ -295,6 +298,12 @@ export default function NightersHome() {
 
   return (
     <div className={styles.home}>
+      <GoogleOneTap
+        supabase={supabase}
+        enabled={authReady && !session && !showPermissions}
+        onMessage={setAuthMessage}
+        onUnavailable={showGoogleLoginFallback}
+      />
       <header className={styles.header}>
         <div className={styles.brandRow}>
           <Link className={styles.brand} href="/" aria-label="Nighters home">

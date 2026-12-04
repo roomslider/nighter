@@ -5,6 +5,7 @@ import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
 import { landingPathForSession } from "../../lib/role-routing.js";
 import GoogleLogin from "../auth/google-login";
+import GoogleOneTap from "../auth/google-one-tap";
 import PasswordLogin from "../auth/password-login";
 
 function getReturnPath() {
@@ -19,6 +20,7 @@ export default function LoginPanel() {
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [oneTapEnabled, setOneTapEnabled] = useState(false);
 
   useEffect(() => {
     const next = getReturnPath();
@@ -36,12 +38,20 @@ export default function LoginPanel() {
     client.auth.getSession().then(({ data, error }) => {
       if (error) {
         setMessage("Could not check your sign-in session.");
+        setOneTapEnabled(true);
         return;
       }
-      if (data.session) router.replace(landingPathForSession(data.session, next));
+      if (data.session) {
+        router.replace(landingPathForSession(data.session, next));
+      } else {
+        setOneTapEnabled(true);
+      }
     });
     const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
-      if (session) router.replace(landingPathForSession(session, next));
+      if (session) {
+        setOneTapEnabled(false);
+        router.replace(landingPathForSession(session, next));
+      }
     });
     return () => listener.subscription.unsubscribe();
   }, [router]);
@@ -63,6 +73,7 @@ export default function LoginPanel() {
 
   return (
     <main className="portal loginPage">
+      <GoogleOneTap supabase={supabase} enabled={oneTapEnabled} onMessage={setMessage} />
       <section className="portal-card loginCard">
         <span className="loginEyebrow">WELCOME TO NIGHTERS</span>
         <h1>Sign in</h1>
