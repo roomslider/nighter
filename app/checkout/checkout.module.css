@@ -317,8 +317,7 @@
 .floatingField small { display: block; margin: 4px 0 0 2px; color: #ff9292; font-size: 11px; }
 .floatingField.invalidField input { border-color: #ff9292; }
 
-.confirmScreen,
-.successScreen {
+.confirmScreen {
   width: min(100%, 480px);
   min-height: 100svh;
   margin: 0 auto;
@@ -407,17 +406,6 @@
 .stickyBar button { min-width: 148px; min-height: 46px; padding: 10px 14px; border: 0; border-radius: 10px; background: linear-gradient(100deg, var(--orange), var(--purple)); color: #160e1d; font-weight: 800; cursor: pointer; }
 .stickyBar button:disabled { background: #393440; color: #aaa2b1; cursor: not-allowed; }
 
-.successScreen { display: grid; place-items: center; padding-bottom: 24px; }
-.successCard { width: 100%; padding: 24px 18px; border: 1px solid #553b61; border-radius: 16px; background: linear-gradient(115deg, #ff7a1b18, #7535aa24 70%), var(--surface); text-align: center; }
-.successMark { display: grid; width: 70px; height: 70px; place-items: center; margin: 0 auto 16px; border: 2px solid #8be0b3; border-radius: 50%; color: #8be0b3; font-size: 38px; animation: successPop .45s ease-out both; }
-.eyebrow { margin: 0 0 6px; color: #ffad5c; font-size: 10px; font-weight: 900; letter-spacing: 1.6px; }
-.successCard h1 { margin: 0 0 20px; font-size: 24px; }
-.successCard > p { margin: 10px 0 4px; color: var(--muted); font-size: 13px; }
-.successCard > p strong { color: var(--text); }
-.successCard .orderNumber { display: block; font-size: 18px; }
-.successCard .notice { margin: 14px 0; color: #ff9292; }
-.successCard .primaryButton { margin-top: 22px; }
-
 .toast {
   position: fixed;
   right: 16px;
@@ -438,7 +426,6 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { to { opacity: .45; } }
 @keyframes slideUp { from { transform: translateY(28px); opacity: .6; } to { transform: translateY(0); opacity: 1; } }
-@keyframes successPop { from { transform: scale(.65); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 
 @media (max-height: 680px) {
   .currentLocation { bottom: calc(318px + env(safe-area-inset-bottom, 0px)); }
@@ -448,8 +435,7 @@
 
 @media (min-width: 481px) {
   .locationScreen,
-  .confirmScreen,
-  .successScreen {
+  .confirmScreen {
     border-right: 1px solid #302b3b;
     border-left: 1px solid #302b3b;
   }
@@ -459,8 +445,7 @@
   .pinHead,
   .searchSpinner,
   .skeletonBlock i,
-  .addressSheet,
-  .successMark {
+  .addressSheet {
     animation-duration: .01ms;
     animation-iteration-count: 1;
     transition-duration: .01ms;

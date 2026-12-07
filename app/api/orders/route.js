@@ -319,7 +319,7 @@ export async function GET(request) {
 
   const { data, error } = await supabase
     .from("orders")
-    .select("id,customer_id,order_number,items,subtotal_inr,gross_subtotal_inr,discount_inr,coupon_code,delivery_fee_inr,total_inr,payment_status,status,workflow_status,rejection_reason,refund_status,created_at,delivery_latitude,delivery_longitude,order_status_events(status,note,created_at)")
+    .select("id,customer_id,order_number,customer_name,customer_phone,delivery_address,items,subtotal_inr,gross_subtotal_inr,discount_inr,coupon_code,delivery_fee_inr,total_inr,payment_method,payment_status,status,workflow_status,rejection_reason,refund_status,created_at,delivery_latitude,delivery_longitude,order_status_events(status,note,created_at)")
     .eq("customer_id", user.id)
     .order("created_at", { ascending: false })
     .limit(50);

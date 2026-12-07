@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createBrowserClient } from "@supabase/ssr";
 import DeliveryTracker from "./delivery-tracker";
+import CurrentOrderTracking from "./current-order-tracking";
 import OrderChat from "../chat/order-chat";
 import OrderReview from "../reviews/order-review";
 import { getOrderUpdateCopy } from "../../lib/order-update-copy.js";
@@ -27,7 +28,9 @@ function pushKeyFromBase64(value) {
 
 export default function AccountPanel({ view = "history" }) {
   const [session, setSession] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
   const [orders, setOrders] = useState([]);
+  const [ordersReady, setOrdersReady] = useState(false);
   const [message, setMessage] = useState("");
   const [orderConfirmation, setOrderConfirmation] = useState(null);
   const [pushBusy, setPushBusy] = useState(false);
@@ -49,6 +52,7 @@ export default function AccountPanel({ view = "history" }) {
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!url || !key) {
       setMessage("Customer accounts are not configured yet.");
+      setAuthReady(true);
       return;
     }
 
@@ -56,9 +60,14 @@ export default function AccountPanel({ view = "history" }) {
     client.auth.getSession().then(({ data, error }) => {
       if (error) setMessage("Could not load your account session.");
       setSession(data.session);
+      setAuthReady(true);
+    }).catch((error) => {
+      setMessage(error.message || "Could not load your account session.");
+      setAuthReady(true);
     });
     const { data: listener } = client.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
+      setAuthReady(true);
     });
     return () => listener.subscription.unsubscribe();
   }, []);
@@ -66,8 +75,10 @@ export default function AccountPanel({ view = "history" }) {
   useEffect(() => {
     if (!session?.access_token) {
       setOrders([]);
+      setOrdersReady(true);
       return;
     }
+    setOrdersReady(false);
     let active = true;
     const loadOrders = async () => {
       try {
@@ -77,9 +88,15 @@ export default function AccountPanel({ view = "history" }) {
         });
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || "Could not load orders.");
-        if (active) setOrders(body.orders);
+        if (active) {
+          setOrders(body.orders);
+          setOrdersReady(true);
+        }
       } catch (error) {
-        if (active) setMessage(error.message);
+        if (active) {
+          setMessage(error.message);
+          setOrdersReady(true);
+        }
       }
     };
     loadOrders();
@@ -88,7 +105,7 @@ export default function AccountPanel({ view = "history" }) {
   }, [session]);
 
   useEffect(() => {
-    if (!session?.access_token) {
+    if (view === "current" || !session?.access_token) {
       setPushEnabled(false);
       return;
     }
@@ -104,15 +121,15 @@ export default function AccountPanel({ view = "history" }) {
       if (active) setMessage(error.message);
     });
     return () => { active = false; };
-  }, [session?.access_token]);
+  }, [session?.access_token, view]);
 
   const visibleOrders = orders.filter((order) => (view === "current"
     ? ACTIVE_STATUSES
     : HISTORY_STATUSES).includes(order.status));
-  const confirmedOrder = orderConfirmation
-    ? visibleOrders.find((order) => order.id === orderConfirmation.orderId)
-    : null;
   const isCurrent = view === "current";
+  const currentOrder = orderConfirmation
+    ? orders.find((order) => order.id === orderConfirmation.orderId)
+    : visibleOrders[0];
 
   async function enableOrderNotifications() {
     if (!session?.access_token) return;
@@ -156,6 +173,19 @@ export default function AccountPanel({ view = "history" }) {
     } finally {
       setPushBusy(false);
     }
+  }
+
+  if (isCurrent) {
+    return (
+      <CurrentOrderTracking
+        order={currentOrder}
+        session={session}
+        authReady={authReady}
+        ordersReady={ordersReady}
+        message={message}
+        notice={orderConfirmation?.notice}
+      />
+    );
   }
 
   return (

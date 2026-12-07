@@ -13,6 +13,26 @@ function MapController({ center }) {
   return null;
 }
 
+function MapSizeObserver() {
+  const map = useMap();
+
+  useEffect(() => {
+    const container = map.getContainer();
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => map.invalidateSize({ pan: false }));
+    });
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [map]);
+
+  return null;
+}
+
 function LocationPicker({ onPick }) {
   useMapEvents({
     click(event) {
@@ -139,6 +159,7 @@ export default function MapView({
 
   return (
     <MapContainer center={center} zoom={selected || rider || destination ? 14 : 5} scrollWheelZoom className="nighters-map">
+      <MapSizeObserver />
       <MapController center={center} />
       <FullscreenControl />
       <TileLayer

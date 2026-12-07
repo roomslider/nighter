@@ -1,0 +1,74 @@
+.page {
+  max-width: 620px;
+}
+
+.backLink {
+  display: inline-block;
+  margin-bottom: 12px;
+}
+
+.notice {
+  border-color: #7a5a32;
+  color: var(--text);
+}
+
+.statusCard {
+  border-color: #553b61;
+  background: linear-gradient(115deg, #ff7a1b18, #7535aa24 70%), var(--surface);
+}
+
+.statusCard h2,
+.addressCard h2,
+.orderCard h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+
+.statusCard p {
+  margin: 4px 0;
+}
+
+.orderNumber {
+  color: #ffad5c;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.addressCard p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.orderCard {
+  margin-top: 14px;
+}
+
+.items {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.items li,
+.total {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.items li span {
+  min-width: 0;
+}
+
+.items li strong,
+.total strong {
+  flex: 0 0 auto;
+}
+
+.total {
+  padding-top: 12px;
+  border-top: 1px solid #393341;
+  font-weight: 750;
+}

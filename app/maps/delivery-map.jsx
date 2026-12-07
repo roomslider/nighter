@@ -17,14 +17,15 @@ export default function DeliveryMap({
   rider,
   kitchen,
   onPick,
-  onDuration
+  onDuration,
+  tracking = false
 }) {
   const [distance, setDistance] = useState(null);
   const [duration, setDuration] = useState(null);
   const [routeStatus, setRouteStatus] = useState("");
 
   return (
-    <div className={styles.wrapper}>
+    <div className={`${styles.wrapper} ${tracking ? styles.trackingWrapper : ""}`}>
       <MapView
         mode={mode}
         destination={destination}

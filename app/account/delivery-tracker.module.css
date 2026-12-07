@@ -1,0 +1,70 @@
+.tracker {
+  display: grid;
+  gap: 10px;
+}
+
+.mapFrame {
+  position: relative;
+}
+
+.compact {
+  margin: 14px 0;
+}
+
+.compact .mapFrame {
+  position: relative;
+  height: 184px;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid #302b3b;
+  border-radius: 14px;
+  background: #10151b;
+  transition: height .25s ease;
+}
+
+.compact .mapFrame.expanded {
+  height: min(50svh, 440px);
+}
+
+.mapToggle {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1001;
+  min-height: 38px;
+  padding: 8px 11px;
+  border: 1px solid #5b6571;
+  border-radius: 9px;
+  background: rgb(17 22 29 / 92%);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.mapToggle:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+
+.status {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.status p {
+  margin: 0;
+}
+
+.status strong {
+  color: var(--text);
+  text-transform: capitalize;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .compact .mapFrame {
+    transition-duration: .01ms;
+  }
+}

@@ -24,7 +24,6 @@ const CHECKOUT_RETURN_KEY = "nighters-checkout-return";
 const POLICY_CONSENT_KEY = "nighters-policy-consent-v1";
 const MINIMUM_TOTAL_INR = 150;
 const ADDON_PRICE_INR = 19;
-const ESTIMATED_DELIVERY_MINUTES = 40;
 const INITIAL_CENTER = {
   latitude: DELIVERY_HUB.latitude,
   longitude: DELIVERY_HUB.longitude
@@ -51,11 +50,6 @@ function addressText(address) {
 
 function formatCurrency(value) {
   return `₹${value.toLocaleString("en-IN")}`;
-}
-
-function etaLabel() {
-  return new Date(Date.now() + ESTIMATED_DELIVERY_MINUTES * 60_000)
-    .toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 }
 
 export default function CheckoutPanel() {
@@ -94,7 +88,6 @@ export default function CheckoutPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [policyAccepted, setPolicyAccepted] = useState(false);
-  const [completedOrder, setCompletedOrder] = useState(null);
 
   const itemsById = useMemo(
     () => new Map(menu.flatMap((category) => category.items).map((item) => [item.id, item])),
@@ -405,13 +398,9 @@ export default function CheckoutPanel() {
   function finishOrder(order, notice = "") {
     clearCart();
     requestKey.current = { key: "", fingerprint: "" };
-    setCompletedOrder({
-      number: order.order_number,
-      id: order.id,
-      eta: etaLabel(),
-      notice
-    });
-    setStep("success");
+    const params = new URLSearchParams({ order: order.id });
+    if (notice) params.set("notice", notice);
+    router.replace(`/current-order?${params.toString()}`);
   }
 
   async function placeOrder() {
@@ -535,26 +524,6 @@ export default function CheckoutPanel() {
     : savedAddress?.type === "other"
       ? "Other"
       : "Home";
-
-  if (step === "success" && completedOrder) {
-    return (
-      <main className={styles.successScreen}>
-        <section className={styles.successCard} aria-live="polite">
-          <div className={styles.successMark} aria-hidden="true">✓</div>
-          <p className={styles.eyebrow}>ORDER CONFIRMED</p>
-          <h1>Your order is on its way</h1>
-          <p>Order ID</p>
-          <strong className={styles.orderNumber}>{completedOrder.number}</strong>
-          <p>Estimated delivery by <strong>{completedOrder.eta}</strong></p>
-          {completedOrder.notice && <p className={styles.notice} role="status">{completedOrder.notice}</p>}
-          <Link className={styles.primaryButton} href={`/current-order?order=${encodeURIComponent(completedOrder.id)}`}>
-            Track order
-          </Link>
-          <Link className={styles.secondaryButton} href="/">Back to menu</Link>
-        </section>
-      </main>
-    );
-  }
 
   if (step === "confirm") {
     const canPlaceOrder = Boolean(
