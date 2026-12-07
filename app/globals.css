@@ -12,6 +12,7 @@
 body { margin: 0; background: var(--night); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
 .nighters-map { width: 100%; min-height: 300px; height: min(48vh, 430px); border-radius: 14px; z-index: 0; background: #10151b; }
 .nighters-map:fullscreen { width: 100vw; height: 100vh; min-height: 100vh; border-radius: 0; }
+.nighters-map .leaflet-tile { filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(85%) saturate(70%); }
 .map-fullscreen-control { position: absolute; top: 12px; right: 12px; z-index: 1000; }
 .map-fullscreen-control button { min-height: 42px; padding: 9px 13px; border: 1px solid #5b6571; border-radius: 9px; background: rgb(17 22 29 / 92%); color: #f3e9fa; font-weight: 700; cursor: pointer; box-shadow: 0 2px 8px rgb(0 0 0 / 35%); }
 .map-fullscreen-control button:focus-visible { outline: 2px solid #ff8a1f; outline-offset: 2px; }
