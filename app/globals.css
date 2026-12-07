@@ -75,6 +75,14 @@ button, input, textarea, select { font: inherit; }
 .portal-order-chat-message { padding: 8px 10px; border-radius: 10px; background: #100f16; }
 .portal-order-chat-message small { color: var(--muted); }
 .portal-order-chat-message p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.portal-order-timeline { display: grid; gap: 0; margin: 14px 0; padding: 0; list-style: none; }
+.portal-order-timeline li { position: relative; display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 10px; padding: 0 0 14px; }
+.portal-order-timeline li:last-child { padding-bottom: 0; }
+.portal-order-timeline li:not(:last-child)::before { position: absolute; top: 10px; bottom: 0; left: 4px; width: 2px; background: #393341; content: ""; }
+.portal-order-timeline-dot { z-index: 1; width: 10px; height: 10px; margin-top: 5px; border: 2px solid var(--orange); border-radius: 50%; background: var(--surface); }
+.portal-order-timeline strong { font-size: 13px; }
+.portal-order-timeline p { margin: 2px 0 4px; color: var(--muted); font-size: 13px; }
+.portal-order-timeline time { color: var(--muted); font-size: 11px; }
 .portal-review label { display: grid; gap: 8px; }
 .portal-review textarea { width: 100%; min-height: 90px; padding: 11px 12px; border: 1px solid #45404e; border-radius: 10px; background: #100f16; color: var(--text); }
 .portal-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }

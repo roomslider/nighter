@@ -6,6 +6,7 @@ import { createBrowserClient } from "@supabase/ssr";
 import DeliveryTracker from "./delivery-tracker";
 import OrderChat from "../chat/order-chat";
 import OrderReview from "../reviews/order-review";
+import { getOrderUpdateCopy } from "../../lib/order-update-copy.js";
 
 const ACTIVE_STATUSES = [
   "pending_payment",
@@ -86,6 +87,25 @@ export default function AccountPanel({ view = "history" }) {
     return () => { active = false; window.clearInterval(refresh); };
   }, [session]);
 
+  useEffect(() => {
+    if (!session?.access_token) {
+      setPushEnabled(false);
+      return;
+    }
+    let active = true;
+    fetch("/api/customer/push-subscription", {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      cache: "no-store"
+    }).then(async (response) => {
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not check order notifications.");
+      if (active) setPushEnabled(body.enabled);
+    }).catch((error) => {
+      if (active) setMessage(error.message);
+    });
+    return () => { active = false; };
+  }, [session?.access_token]);
+
   const visibleOrders = orders.filter((order) => (view === "current"
     ? ACTIVE_STATUSES
     : HISTORY_STATUSES).includes(order.status));
@@ -152,7 +172,7 @@ export default function AccountPanel({ view = "history" }) {
           <section className="portal-card portal-row">
             <div>
               <strong>Order notifications</strong>
-              <p className="portal-muted">Get a push notification when your order status changes.</p>
+              <p className="portal-muted">Get alerts when your order is placed, being prepared, a rider is assigned, and delivery is complete.</p>
             </div>
             <button disabled={pushBusy || pushEnabled} onClick={enableOrderNotifications}>
               {pushBusy ? "Enabling…" : pushEnabled ? "Enabled on this device" : "Enable notifications"}
@@ -161,7 +181,7 @@ export default function AccountPanel({ view = "history" }) {
           {confirmedOrder && (
             <section className="portal-card" role="status">
               <h2>Order received!</h2>
-              <p>{confirmedOrder.order_number} · {confirmedOrder.status.replaceAll("_", " ")}</p>
+              <p>{confirmedOrder.order_number} · {getOrderUpdateCopy(confirmedOrder.status).label}</p>
               <p>Your current order and delivery tracking are below.</p>
               {orderConfirmation.notice && <p className="portal-muted">{orderConfirmation.notice}</p>}
               <a href={`#order-${confirmedOrder.id}`}>View order tracking</a>
@@ -171,7 +191,7 @@ export default function AccountPanel({ view = "history" }) {
             {visibleOrders.length ? visibleOrders.map((order) => (
               <article className="portal-card" id={`order-${order.id}`} key={order.id}>
                 <strong>{order.order_number}</strong>
-                <p className="portal-muted">{new Date(order.created_at).toLocaleString()} · {order.status.replaceAll("_", " ")}</p>
+                <p className="portal-muted">{new Date(order.created_at).toLocaleString()} · {getOrderUpdateCopy(order.status).label}</p>
                 <p>{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</p>
                 {order.coupon_code && <p className="portal-success">Coupon {order.coupon_code} · saved ₹{order.discount_inr}</p>}
                 <strong>₹{order.total_inr}</strong>
@@ -183,7 +203,23 @@ export default function AccountPanel({ view = "history" }) {
                   <DeliveryTracker orderId={order.id} accessToken={session.access_token} />
                 )}
                 {order.order_status_events?.length > 0 && (
-                  <p className="portal-muted">Updates: {order.order_status_events.map((event) => `${event.status.replaceAll("_", " ")}${event.note ? ` (${event.note})` : ""} · ${new Date(event.created_at).toLocaleString()}`).join(" → ")}</p>
+                  <ol className="portal-order-timeline" aria-label={`Updates for order ${order.order_number}`}>
+                    {[...order.order_status_events]
+                      .sort((left, right) => new Date(left.created_at).getTime() - new Date(right.created_at).getTime())
+                      .map((event, index) => {
+                        const update = getOrderUpdateCopy(event.status);
+                        return (
+                          <li key={`${event.status}-${event.created_at}-${index}`}>
+                            <span className="portal-order-timeline-dot" aria-hidden="true" />
+                            <div>
+                              <strong>{update.label}</strong>
+                              <p>{update.body}</p>
+                              <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
+                            </div>
+                          </li>
+                        );
+                      })}
+                  </ol>
                 )}
                 <OrderChat orderId={order.id} accessToken={session.access_token} />
                 {order.status === "delivered" &&

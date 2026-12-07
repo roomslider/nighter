@@ -16,9 +16,10 @@ export default function DeliveryPage() {
       </p>
       <h2>Delivery fee and handoff</h2>
       <p>
-        The current delivery fee is ₹29 and is shown in the order total before checkout. Nighters
-        arranges delivery using its riders. Keep your phone available and provide accurate
-        delivery instructions so the rider can complete the handoff.
+        A ₹29 delivery fee applies when your items subtotal before coupon discounts is below ₹199.
+        Delivery is free at ₹199 or above, and the total is shown at checkout. Nighters arranges
+        delivery using its riders. Keep your phone available and provide accurate delivery
+        instructions so the rider can complete the handoff.
       </p>
       <h2>Delays or delivery problems</h2>
       <p>

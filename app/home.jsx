@@ -8,6 +8,7 @@ import { useCart, useMenu, useMenuItemUpdater } from "./app-providers";
 import { createBrowserClient } from "@supabase/ssr";
 import { dashboardPathForRole } from "../lib/role-routing.js";
 import { uploadMenuImage } from "../lib/cloudinary-upload.js";
+import { deliveryFeeForSubtotal, FREE_DELIVERY_THRESHOLD_INR } from "../lib/order-pricing.js";
 import GoogleLogin from "./auth/google-login";
 import GoogleOneTap from "./auth/google-one-tap";
 
@@ -20,7 +21,6 @@ const HERO_LINES = [
   "Midnight mood? Samosa samajh gaya."
 ];
 const FOOD_ART = ["🥟", "🍔", "🌯", "🥪", "🍫", "🍜", "🍝", "🍟", "🥟", "🧀", "🍕", "🍫", "🥖", "🥤", "☕", "🍱"];
-const DELIVERY_FEE = 29;
 
 function itemPrice(item, line) {
   return (item.price || 0) + (line?.cheese ? 19 : 0) + (line?.paneer ? 19 : 0);
@@ -34,13 +34,17 @@ export default function NightersHome() {
   const router = useRouter();
   const menu = useMenu();
   const updateMenuItem = useMenuItemUpdater();
-  const { cart, setQuantity } = useCart();
+  const { cart, cartLoaded, setQuantity } = useCart();
   const [search, setSearch] = useState("");
   const searchInputRef = useRef(null);
-  const [cartNotice, setCartNotice] = useState("");
-  const cartNoticeTimerRef = useRef(null);
+  const cartBarRef = useRef(null);
+  const deliverySparkleTimerRef = useRef(null);
   const [activeCategory, setActiveCategory] = useState(0);
   const [selectedItem, setSelectedItem] = useState(null);
+  const [detailImageError, setDetailImageError] = useState(false);
+  const [cartPulse, setCartPulse] = useState(0);
+  const [deliverySparkleKey, setDeliverySparkleKey] = useState(0);
+  const [showDeliverySparkle, setShowDeliverySparkle] = useState(false);
   const [editingMenuItem, setEditingMenuItem] = useState(null);
   const [editPrice, setEditPrice] = useState("");
   const [editDescription, setEditDescription] = useState("");
@@ -75,10 +79,17 @@ export default function NightersHome() {
     const item = menu.flatMap((category) => category.items).find((entry) => entry.id === line.id);
     return total + (item ? itemPrice(item, line) * line.quantity : 0);
   }, 0);
-  const orderTotal = itemCount ? subtotal + DELIVERY_FEE : 0;
+  const deliveryFee = deliveryFeeForSubtotal(subtotal);
+  const orderTotal = itemCount ? subtotal + deliveryFee : 0;
+  const freeDeliveryRemaining = Math.max(0, FREE_DELIVERY_THRESHOLD_INR - subtotal);
+  const deliveryProgress = Math.min(100, subtotal / FREE_DELIVERY_THRESHOLD_INR * 100);
+  const cartBarEmpty = !cartLoaded || itemCount === 0;
+  const selectedArtIndex = selectedItem
+    ? Math.max(0, menu.flatMap((category) => category.items).findIndex((item) => item.id === selectedItem.id)) % FOOD_ART.length
+    : 0;
 
   useEffect(() => () => {
-    if (cartNoticeTimerRef.current !== null) window.clearTimeout(cartNoticeTimerRef.current);
+    if (deliverySparkleTimerRef.current !== null) window.clearTimeout(deliverySparkleTimerRef.current);
   }, []);
   const filteredMenu = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -298,19 +309,64 @@ export default function NightersHome() {
     setShowGoogleLogin(false);
   }
 
-  function addOrChange(item, delta) {
+  function flyToCart(trigger) {
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const origin = trigger?.closest("[data-flight-origin]");
+    const source = origin?.querySelector("img[data-flight-image]") ||
+      origin?.querySelector("[data-flight-image]");
+    const cartBar = cartBarRef.current;
+    if (!source || !cartBar) return;
+
+    const sourceRect = source.getBoundingClientRect();
+    const cartRect = cartBar.getBoundingClientRect();
+    const hiddenOffset = cartBar.dataset.empty === "true" ? cartRect.height + 24 : 0;
+    const deltaX = cartRect.left + cartRect.width * 0.82 - (sourceRect.left + sourceRect.width / 2);
+    const destinationTop = cartRect.top - hiddenOffset;
+    const deltaY = destinationTop + cartRect.height * 0.68 - (sourceRect.top + sourceRect.height / 2);
+    const arcHeight = Math.min(110, Math.max(42, Math.hypot(deltaX, deltaY) * 0.14));
+    const flyingImage = source.cloneNode(true);
+    flyingImage.removeAttribute("data-flight-image");
+    flyingImage.className = styles.flyClone;
+    flyingImage.setAttribute("aria-hidden", "true");
+    Object.assign(flyingImage.style, {
+      left: `${sourceRect.left}px`,
+      top: `${sourceRect.top}px`,
+      width: `${sourceRect.width}px`,
+      height: `${sourceRect.height}px`
+    });
+    flyingImage.style.setProperty("--fly-x", `${deltaX}px`);
+    flyingImage.style.setProperty("--fly-y", `${deltaY}px`);
+    flyingImage.style.setProperty("--fly-mid-x", `${deltaX * 0.52}px`);
+    flyingImage.style.setProperty("--fly-mid-y", `${deltaY * 0.52 - arcHeight}px`);
+    document.body.append(flyingImage);
+    window.requestAnimationFrame(() => flyingImage.classList.add(styles.flyCloneActive));
+    window.setTimeout(() => flyingImage.remove(), 650);
+  }
+
+  function addOrChange(item, delta, trigger) {
     const line = cart[item.id];
     setQuantity(item.id, (line?.quantity || 0) + delta);
     if (delta > 0) {
-      const count = itemCount + delta;
-      setCartNotice(`${item.name} added · ${count} item${count === 1 ? "" : "s"} in cart`);
-      if (cartNoticeTimerRef.current !== null) window.clearTimeout(cartNoticeTimerRef.current);
-      cartNoticeTimerRef.current = window.setTimeout(() => setCartNotice(""), 2800);
+      flyToCart(trigger);
+      setCartPulse((pulse) => pulse + 1);
+      const addedSubtotal = itemPrice(item, line) * delta;
+      if (subtotal < FREE_DELIVERY_THRESHOLD_INR &&
+          subtotal + addedSubtotal >= FREE_DELIVERY_THRESHOLD_INR) {
+        setDeliverySparkleKey((key) => key + 1);
+        setShowDeliverySparkle(true);
+        if (deliverySparkleTimerRef.current !== null) window.clearTimeout(deliverySparkleTimerRef.current);
+        deliverySparkleTimerRef.current = window.setTimeout(() => setShowDeliverySparkle(false), 900);
+      }
     }
   }
 
   function focusMenuSearch() {
     searchInputRef.current?.focus();
+  }
+
+  function openItemDetails(item) {
+    setDetailImageError(false);
+    setSelectedItem(item);
   }
 
   function openMenuEditor(item) {
@@ -375,6 +431,7 @@ export default function NightersHome() {
   }
 
   async function enquire(item) {
+    setDetailImageError(false);
     const message = `Hi Nighters, I'd like to enquire about ${item.name} (${item.subcategory}). Please share the price and customisation options.`;
     try {
       if (navigator.share) {
@@ -435,13 +492,6 @@ export default function NightersHome() {
           <span className={styles.chevron} aria-hidden="true">⌄</span>
         </button>
       </header>
-      {cartNotice && (
-        <div className={styles.cartNotice} role="status" aria-live="polite">
-          <span>{cartNotice}</span>
-          <Link href="/cart">View cart</Link>
-        </div>
-      )}
-
       <section className={styles.hero} aria-label="Late-night vibes">
         <span className={styles.kicker}>NIGHT SHIFT MOOD</span>
         <p className={styles.heroLine} aria-live="polite">{HERO_LINES[heroIndex]}</p>
@@ -489,9 +539,9 @@ export default function NightersHome() {
                         artIndex={index}
                         isAdmin={role === "admin"}
                         line={cart[item.id]}
-                        onDetail={() => setSelectedItem(item)}
+                        onDetail={() => openItemDetails(item)}
                         onEdit={() => openMenuEditor(item)}
-                        onChange={(delta) => addOrChange(item, delta)}
+                        onChange={(delta, trigger) => addOrChange(item, delta, trigger)}
                         onEnquire={() => enquire(item)}
                       />
                     ))}
@@ -506,9 +556,9 @@ export default function NightersHome() {
                       artIndex={index}
                       isAdmin={role === "admin"}
                       line={cart[item.id]}
-                      onDetail={() => setSelectedItem(item)}
+                      onDetail={() => openItemDetails(item)}
                       onEdit={() => openMenuEditor(item)}
-                      onChange={(delta) => addOrChange(item, delta)}
+                      onChange={(delta, trigger) => addOrChange(item, delta, trigger)}
                       onEnquire={() => enquire(item)}
                     />
                   ))}
@@ -547,7 +597,7 @@ export default function NightersHome() {
         </p>
       </footer>
 
-      <nav className={styles.mobileNav} aria-label="Main navigation">
+      <nav className={`${styles.mobileNav} ${itemCount > 0 ? styles.mobileNavCartOpen : ""}`} aria-label="Main navigation">
         <Link className={styles.mobileNavItem} href="/" aria-label="Home">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z" /></svg>
           <span>Home</span>
@@ -574,19 +624,70 @@ export default function NightersHome() {
         </button>
       </nav>
 
-      {itemCount > 0 && (
-        <Link className={styles.cartButton} href="/cart" aria-label={`View cart, ${itemCount} items, ₹${orderTotal}`}>
-          <span>🛒 {itemCount} item{itemCount === 1 ? "" : "s"}</span>
-          <span>View cart · ₹{orderTotal}</span>
-        </Link>
-      )}
+      <Link
+        ref={cartBarRef}
+        className={`${styles.cartBar} ${freeDeliveryRemaining === 0 ? styles.cartBarUnlocked : ""}`}
+        href="/cart"
+        data-empty={cartBarEmpty}
+        aria-hidden={cartBarEmpty}
+        aria-label={`View cart, ${itemCount} items, ₹${orderTotal}`}
+        tabIndex={cartBarEmpty ? -1 : 0}
+      >
+        <div className={`${styles.cartBarContent} ${cartPulse ? styles.cartBarPulse : ""}`} key={cartPulse}>
+          <div className={`${styles.deliveryOffer} ${freeDeliveryRemaining === 0 ? styles.deliveryUnlocked : ""}`}>
+            <span aria-live="polite">
+              {freeDeliveryRemaining > 0
+                ? `Add ₹${freeDeliveryRemaining} more for FREE delivery 🚚`
+                : "Yay! FREE delivery unlocked 🎉"}
+            </span>
+            {showDeliverySparkle && (
+              <span className={styles.deliverySparkle} key={deliverySparkleKey} aria-hidden="true">✦ ✧ ✦</span>
+            )}
+          </div>
+          <div
+            className={styles.deliveryProgress}
+            role="progressbar"
+            aria-label="Free delivery progress"
+            aria-valuemin={0}
+            aria-valuemax={FREE_DELIVERY_THRESHOLD_INR}
+            aria-valuenow={Math.min(subtotal, FREE_DELIVERY_THRESHOLD_INR)}
+          >
+            <span
+              className={freeDeliveryRemaining === 0 ? styles.deliveryProgressUnlocked : ""}
+              style={{ width: `${deliveryProgress}%` }}
+            />
+          </div>
+          <div className={styles.cartBarSummary}>
+            <div className={styles.cartBarTotal}>
+              <span>
+                <span className={styles.cartCountFlip} key={itemCount}>{itemCount}</span>
+                {" "}item{itemCount === 1 ? "" : "s"}
+              </span>
+              <strong>₹{orderTotal}</strong>
+            </div>
+            <span className={styles.viewCart}>View Cart <span aria-hidden="true">→</span></span>
+          </div>
+        </div>
+      </Link>
 
       {selectedItem && (
         <div className={styles.overlay} role="presentation" onClick={() => setSelectedItem(null)}>
-          <section className={styles.detailSheet} role="dialog" aria-modal="true" aria-labelledby="detail-title" onClick={(event) => event.stopPropagation()}>
+          <section className={styles.detailSheet} data-flight-origin role="dialog" aria-modal="true" aria-labelledby="detail-title" onClick={(event) => event.stopPropagation()}>
             <button className={styles.closeButton} type="button" onClick={() => setSelectedItem(null)} aria-label="Close details">×</button>
             <span className={styles.kicker}>{selectedItem.quoteOnly ? "CUSTOM ORDER" : "FOOD DETAILS"}</span>
             <h2 id="detail-title">{selectedItem.name}</h2>
+            <div className={`${styles.detailArt} ${styles[`tone${selectedArtIndex % 6}`]}`}>
+              {selectedItem.imageUrl && !detailImageError ? (
+                <img
+                  src={selectedItem.imageUrl}
+                  alt=""
+                  data-flight-image
+                  onError={() => setDetailImageError(true)}
+                />
+              ) : (
+                <span data-flight-image aria-hidden="true">{FOOD_ART[selectedArtIndex]}</span>
+              )}
+            </div>
             <p className={styles.detailCategory}>{itemCategory(selectedItem)}</p>
             <p className={styles.detailDescription}>
               {selectedItem.enquiryMessage || (selectedItem.quoteOnly
@@ -598,7 +699,7 @@ export default function NightersHome() {
             {selectedItem.quoteOnly ? (
               <button className={styles.detailAction} type="button" onClick={() => enquire(selectedItem)}>Enquire about this item</button>
             ) : (
-              <button className={styles.detailAction} type="button" onClick={() => { addOrChange(selectedItem, 1); setSelectedItem(null); }}>
+              <button className={styles.detailAction} type="button" onClick={(event) => { addOrChange(selectedItem, 1, event.currentTarget); setSelectedItem(null); }}>
                 Add to cart · ₹{selectedItem.price}
               </button>
             )}
@@ -712,11 +813,11 @@ function ProductCard({ item, line, artIndex, isAdmin, onDetail, onEdit, onChange
   const categoryIndex = artIndex % FOOD_ART.length;
   const price = item.quoteOnly ? "Price on request" : `₹${item.price}`;
   return (
-    <article className={styles.foodCard}>
+    <article className={styles.foodCard} data-flight-origin>
       <button className={`${styles.foodArt} ${styles[`tone${categoryIndex % 6}`]}`} type="button" onClick={onDetail} aria-label={`View ${item.name} details`}>
         {item.imageUrl && !imageError
-          ? <img className={styles.foodImage} src={item.imageUrl} alt="" loading="lazy" onError={() => setImageError(true)} />
-          : <span className={styles.foodEmoji} aria-hidden="true">{FOOD_ART[categoryIndex] || "🎂"}</span>}
+          ? <img className={styles.foodImage} src={item.imageUrl} alt="" loading="lazy" data-flight-image onError={() => setImageError(true)} />
+          : <span className={styles.foodEmoji} aria-hidden="true" data-flight-image>{FOOD_ART[categoryIndex] || "🎂"}</span>}
         <span className={styles.foodCategory}>{itemCategory(item)}</span>
       </button>
       <div className={styles.foodCardBody}>
@@ -728,12 +829,12 @@ function ProductCard({ item, line, artIndex, isAdmin, onDetail, onEdit, onChange
             <button className={styles.addButton} type="button" onClick={onEnquire}>Enquire</button>
           ) : line ? (
             <div className={styles.quantity}>
-              <button type="button" onClick={() => onChange(-1)} aria-label={`Remove one ${item.name}`}>−</button>
+              <button type="button" onClick={(event) => onChange(-1, event.currentTarget)} aria-label={`Remove one ${item.name}`}>−</button>
               <span>{line.quantity}</span>
-              <button type="button" onClick={() => onChange(1)} disabled={line.quantity >= 50} aria-label={`Add one ${item.name}`}>+</button>
+              <button type="button" onClick={(event) => onChange(1, event.currentTarget)} disabled={line.quantity >= 50} aria-label={`Add one ${item.name}`}>+</button>
             </div>
           ) : (
-            <button className={styles.addButton} type="button" onClick={() => onChange(1)}>Add</button>
+            <button className={styles.addButton} type="button" onClick={(event) => onChange(1, event.currentTarget)}>Add</button>
           )}
         </div>
         {isAdmin && <button className={styles.adminMenuEdit} type="button" onClick={onEdit}>Edit price &amp; photo</button>}

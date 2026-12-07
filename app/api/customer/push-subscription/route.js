@@ -8,6 +8,28 @@ import {
 
 export const runtime = "nodejs";
 
+export async function GET(request) {
+  const access = await requireCustomer(request);
+  if (access.response) return access.response;
+
+  try {
+    const { data, error } = await getSupabaseAdmin()
+      .from("customer_push_subscriptions")
+      .select("id")
+      .eq("user_id", access.user.id)
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    return Response.json({ enabled: Boolean(data) }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("Could not check customer push subscription:", error.message);
+    if (error.code === "42P01" || error.code === "PGRST205") {
+      return jsonError("Customer notification storage is not configured. Apply the Phase 6 database migration.", 503);
+    }
+    return jsonError("Could not check order notifications.", 500);
+  }
+}
+
 export async function POST(request) {
   const access = await requireCustomer(request);
   if (access.response) return access.response;

@@ -121,8 +121,8 @@ export function AppProviders({ children }) {
   }, []);
   const menuValue = useMemo(() => ({ menu, updateMenuItem }), [menu, updateMenuItem]);
   const cartValue = useMemo(
-    () => ({ cart, setQuantity, toggleAddon, removeItem, clearCart }),
-    [cart, setQuantity, toggleAddon, removeItem, clearCart]
+    () => ({ cart, cartLoaded, setQuantity, toggleAddon, removeItem, clearCart }),
+    [cart, cartLoaded, setQuantity, toggleAddon, removeItem, clearCart]
   );
 
   return (

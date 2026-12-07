@@ -70,7 +70,7 @@ create table if not exists public.orders (
   rider_assignment_mode text not null default 'auto' check (rider_assignment_mode in ('auto', 'manual')),
   items jsonb not null,
   subtotal_inr integer not null check (subtotal_inr >= 0),
-  delivery_fee_inr integer not null check (delivery_fee_inr = 29),
+  delivery_fee_inr integer not null check (delivery_fee_inr in (0, 29)),
   total_inr integer not null check (total_inr = subtotal_inr + delivery_fee_inr),
   payment_method text not null check (payment_method in ('razorpay', 'cod')),
   payment_status text not null check (payment_status in ('pending', 'paid', 'not_required', 'failed')),
@@ -92,6 +92,10 @@ create table if not exists public.orders (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.orders drop constraint if exists orders_delivery_fee_inr_check;
+alter table public.orders add constraint orders_delivery_fee_inr_check
+  check (delivery_fee_inr in (0, 29));
 
 alter table public.orders add column if not exists delivery_latitude double precision;
 alter table public.orders add column if not exists delivery_longitude double precision;

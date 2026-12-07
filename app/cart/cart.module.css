@@ -38,6 +38,7 @@
 .removeButton { padding: 7px 10px; }
 .summary { margin: 16px 0; padding: 14px; border: 1px solid #302b3b; border-radius: 14px; background: #18161f; }
 .summary > div { display: flex; justify-content: space-between; margin: 7px 0; color: #a394aa; font-size: 13px; }
+.freeDelivery { color: #2e7d32; }
 .summary .total { margin-top: 12px; padding-top: 12px; border-top: 1px solid #302b3b; color: #f3e9fa; font-size: 16px; font-weight: 800; }
 .couponEntry { display: grid; gap: 7px; margin: 12px 0; padding: 14px; border: 1px solid #302b3b; border-radius: 14px; background: #18161f; }
 .couponEntry > label { color: #a394aa; font-size: 12px; }

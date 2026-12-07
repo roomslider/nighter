@@ -141,8 +141,38 @@ export async function PATCH(request) {
           console.error("Could not notify the next rider:", pushError.message);
         }
       }
+      let customerNotification;
+      if (data?.status === "accepted" && typeof data.orderId === "string") {
+        try {
+          const { data: assignedOrder, error: assignedOrderError } = await supabase
+            .from("orders")
+            .select("customer_id,order_number")
+            .eq("id", data.orderId)
+            .maybeSingle();
+          if (assignedOrderError) throw assignedOrderError;
+          if (assignedOrder) {
+            const { error: eventError } = await supabase.from("order_status_events").insert({
+              order_id: data.orderId,
+              status: "rider_assigned",
+              note: "A delivery rider accepted the order."
+            });
+            if (eventError) console.error("Could not record rider assignment update:", eventError.message);
+            customerNotification = await notifyCustomerOrderStatusSafely(
+              supabase,
+              assignedOrder.customer_id,
+              assignedOrder.order_number,
+              "rider_assigned"
+            );
+          }
+        } catch (notificationError) {
+          console.error("Could not notify the customer about rider assignment:", notificationError.message);
+        }
+      }
       if (["accepted", "declined"].includes(data?.status)) {
-        return Response.json({ result: data });
+        return Response.json({
+          result: data,
+          ...(customerNotification ? { customerNotification } : {})
+        });
       }
       const message = data?.status === "rider_unavailable"
         ? "Your location is no longer fresh; the order was offered to the next rider."

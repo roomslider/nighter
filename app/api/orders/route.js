@@ -4,12 +4,13 @@ import { requireCustomer } from "../../../lib/auth.js";
 import { jsonError, readJson } from "../../../lib/http.js";
 import { getSupabaseAdmin } from "../../../lib/supabase-admin.js";
 import { isWhatsAppConfigured, notifyRestaurant } from "../../../lib/whatsapp.js";
+import { notifyCustomerOrderStatusSafely } from "../../../lib/customer-push.js";
+import { deliveryFeeForSubtotal } from "../../../lib/order-pricing.js";
 import { couponDiscountInr, isCouponActive, normalizeCouponCode } from "../../../lib/coupons.js";
 import { workflowStatus } from "../../../lib/order-workflow.js";
 
 export const runtime = "nodejs";
 
-const DELIVERY_FEE_INR = 29;
 const MINIMUM_TOTAL_INR = 150;
 const ADDON_PRICE_INR = 19;
 
@@ -161,6 +162,7 @@ export async function POST(request) {
   }
 
   const grossSubtotal = orderItems.reduce((sum, item) => sum + item.line_total_inr, 0);
+  const deliveryFee = deliveryFeeForSubtotal(grossSubtotal);
   let discount = 0;
   if (couponCode) {
     const { data: coupon, error: couponError } = await supabase
@@ -179,12 +181,12 @@ export async function POST(request) {
     discount = couponDiscountInr(coupon, grossSubtotal);
   }
   const subtotal = grossSubtotal - discount;
-  const total = subtotal + DELIVERY_FEE_INR;
+  const total = subtotal + deliveryFee;
   if (total < MINIMUM_TOTAL_INR) {
     return jsonError("The minimum order total is ₹150 including delivery.", 422, {
       amountToMinimum: MINIMUM_TOTAL_INR - total,
       subtotal,
-      deliveryFee: DELIVERY_FEE_INR
+      deliveryFee
     });
   }
   if (paymentMethod === "razorpay" && (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET)) {
@@ -226,7 +228,7 @@ export async function POST(request) {
     gross_subtotal_inr: grossSubtotal,
     discount_inr: discount,
     coupon_code: couponCode || null,
-    delivery_fee_inr: DELIVERY_FEE_INR,
+    delivery_fee_inr: deliveryFee,
     total_inr: total,
     payment_method: paymentMethod,
     payment_status: paymentMethod === "razorpay" ? "pending" : "not_required",
@@ -263,6 +265,9 @@ export async function POST(request) {
     note: paymentMethod === "cod" ? "Order placed; cash on delivery." : "Order created; awaiting payment."
   });
   if (eventError) console.error("Could not record initial order history:", eventError.message);
+  if (paymentMethod === "cod") {
+    await notifyCustomerOrderStatusSafely(supabase, user.id, number, "placed");
+  }
 
   let notificationStatus = "pending";
   let notificationWarning = null;

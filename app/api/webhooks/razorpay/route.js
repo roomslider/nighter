@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
 import { jsonError } from "../../../../lib/http.js";
 import { isWhatsAppConfigured, notifyRestaurant } from "../../../../lib/whatsapp.js";
+import { notifyCustomerOrderStatusSafely } from "../../../../lib/customer-push.js";
 
 export const runtime = "nodejs";
 
@@ -106,6 +107,12 @@ export async function POST(request) {
     note: "Payment captured; order placed."
   });
   if (eventError) console.error("Could not record webhook order history:", eventError.message);
+  await notifyCustomerOrderStatusSafely(
+    supabase,
+    order.customer_id,
+    order.order_number,
+    "placed"
+  );
 
   let notificationStatus = "failed";
   if (isWhatsAppConfigured()) {

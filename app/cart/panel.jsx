@@ -7,10 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import { useCart, useMenu } from "../app-providers";
 import DeliveryMap from "../maps/delivery-map";
+import { deliveryFeeForSubtotal } from "../../lib/order-pricing.js";
 import checkoutStyles from "./checkout-extra.module.css";
 import styles from "./cart.module.css";
 
-const DELIVERY_FEE = 29;
 const MINIMUM_TOTAL = 150;
 const ADDON_PRICE = 19;
 const MAX_SUGGESTION_EXTRA = 50;
@@ -145,7 +145,8 @@ export default function CartPanel() {
   const couponIsCurrent = appliedCoupon?.subtotalInr === subtotal &&
     appliedCoupon.code === couponCode.trim().toUpperCase();
   const discount = couponIsCurrent ? appliedCoupon.discountInr : 0;
-  const total = itemCount ? subtotal + DELIVERY_FEE - discount : 0;
+  const deliveryFee = deliveryFeeForSubtotal(subtotal);
+  const total = itemCount ? subtotal + deliveryFee - discount : 0;
   const remaining = Math.max(0, MINIMUM_TOTAL - total);
   const formattedDeliveryAddress = formatDeliveryAddress(customer);
   const suggestedBundle = useMemo(() => {
@@ -718,7 +719,7 @@ export default function CartPanel() {
               <section className={styles.summary} aria-label="Order total">
                 <div><span>Items subtotal</span><strong>₹{subtotal}</strong></div>
                 {discount > 0 && <div><span>Coupon discount</span><strong>−₹{discount}</strong></div>}
-                <div><span>Delivery</span><strong>₹{DELIVERY_FEE}</strong></div>
+                <div><span>Delivery</span><strong className={deliveryFee === 0 ? styles.freeDelivery : ""}>{deliveryFee === 0 ? "FREE" : `₹${deliveryFee}`}</strong></div>
                 <div className={styles.total}><span>Total (delivery included)</span><strong>₹{total}</strong></div>
               </section>
             </div>

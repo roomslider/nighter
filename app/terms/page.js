@@ -18,8 +18,9 @@ export default function TermsPage() {
       <h2>Orders and availability</h2>
       <p>
         Placing an order creates an order request; an order ID alone does not mean the restaurant
-        has accepted it. Items are subject to availability. The current delivery fee is ₹29 and
-        the total payable amount is shown at checkout before you place the order.
+        has accepted it. Items are subject to availability. A ₹29 delivery fee applies when the
+        items subtotal before coupon discounts is below ₹199; delivery is free at ₹199 or above.
+        The total payable amount is shown at checkout before you place the order.
       </p>
       <h2>Cancellation and order issues</h2>
       <p>

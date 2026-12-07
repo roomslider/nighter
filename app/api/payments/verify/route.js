@@ -3,6 +3,7 @@ import Razorpay from "razorpay";
 import { jsonError, readJson } from "../../../../lib/http.js";
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
 import { isWhatsAppConfigured, notifyRestaurant } from "../../../../lib/whatsapp.js";
+import { notifyCustomerOrderStatusSafely } from "../../../../lib/customer-push.js";
 
 export const runtime = "nodejs";
 
@@ -112,6 +113,12 @@ export async function POST(request) {
     note: "Payment captured; order placed."
   });
   if (eventError) console.error("Could not record paid-order history:", eventError.message);
+  await notifyCustomerOrderStatusSafely(
+    supabase,
+    order.customer_id,
+    order.order_number,
+    "placed"
+  );
 
   let notificationWarning = null;
   if (isWhatsAppConfigured()) {

@@ -5,7 +5,7 @@
 ## Service information
 
 - Current service city: Indore, Madhya Pradesh, India.
-- Current delivery fee: ₹29, shown in the checkout total.
+- Delivery fee: ₹29 below ₹199 items subtotal before coupon discounts; free delivery at ₹199 or above.
 - Customer support: 9131181848 and hariomchoudhary0007@gmail.com.
 - Grievance contact: Hariom Choudhary, at the same phone number and email.
 - Nighters currently has one partner restaurant in its ordering flow.
