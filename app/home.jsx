@@ -597,7 +597,7 @@ export default function NightersHome() {
         </p>
       </footer>
 
-      <nav className={`${styles.mobileNav} ${itemCount > 0 ? styles.mobileNavCartOpen : ""}`} aria-label="Main navigation">
+      <nav className={styles.mobileNav} aria-label="Main navigation">
         <Link className={styles.mobileNavItem} href="/" aria-label="Home">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z" /></svg>
           <span>Home</span>

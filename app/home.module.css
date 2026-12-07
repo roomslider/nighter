@@ -162,7 +162,6 @@
 .detailArt img { width: 100%; height: 100%; object-fit: cover; }
 .detailArt span { font-size: clamp(64px, 18vw, 100px); filter: drop-shadow(0 10px 14px #0008); }
 .mobileNav { display: none; transition: transform .24s ease, opacity .2s ease; }
-.mobileNavCartOpen { transform: translateY(100%); opacity: 0; pointer-events: none; }
 .mobileNavItem { position: relative; display: grid; min-width: 0; justify-items: center; gap: 4px; padding: 6px 2px; border: 0; background: transparent; color: #a394aa; font-size: 10px; text-decoration: none; cursor: pointer; }
 .mobileNavItem svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mobileNavItem:hover, .mobileNavItem:focus-visible, .mobileNavItem[aria-expanded="true"] { color: #ffad5c; }
@@ -228,6 +227,7 @@
   .foodCard { flex-basis: 160px; }
 }
 @media (max-width: 480px) {
+  .home { padding-bottom: calc(190px + env(safe-area-inset-bottom, 0px)); }
   .loginPromptOverlay { inset: auto 0 0; }
   .loginPrompt { position: static; width: 100%; border-right: 0; border-bottom: 0; border-left: 0; border-radius: 18px 18px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
   .header { padding: 12px 12px 9px; }
@@ -240,6 +240,7 @@
   .toolbar { padding: 8px 8px; }
   .profileButton { display: none; }
   .mobileNav { position: fixed; z-index: 8; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 7px 8px calc(7px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #302b3b; background: #14121aee; backdrop-filter: blur(14px); }
+  .cartBar { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); padding-bottom: 11px; }
   .profileMenu { position: fixed; top: auto; right: 12px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
   .category h2 { align-items: flex-start; font-size: 20px; }
   .category h2 small { max-width: 48%; text-align: right; }
