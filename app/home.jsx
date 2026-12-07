@@ -40,6 +40,7 @@ export default function NightersHome() {
   const [selectedItem, setSelectedItem] = useState(null);
   const [editingMenuItem, setEditingMenuItem] = useState(null);
   const [editPrice, setEditPrice] = useState("");
+  const [editDescription, setEditDescription] = useState("");
   const [editQuoteOnly, setEditQuoteOnly] = useState(false);
   const [editImageFile, setEditImageFile] = useState(null);
   const [editImagePreview, setEditImagePreview] = useState("");
@@ -298,6 +299,7 @@ export default function NightersHome() {
   function openMenuEditor(item) {
     setEditingMenuItem(item);
     setEditPrice(item.price === null ? "" : String(item.price));
+    setEditDescription(item.description || "");
     setEditQuoteOnly(item.quoteOnly);
     setEditImageFile(null);
     setMenuEditorMessage("");
@@ -327,6 +329,7 @@ export default function NightersHome() {
         },
         body: JSON.stringify({
           id: editingMenuItem.id,
+          description: editDescription,
           quoteOnly: editQuoteOnly,
           ...(editQuoteOnly ? {} : { priceInr }),
           ...(imageUrl ? { imageUrl } : {})
@@ -336,6 +339,7 @@ export default function NightersHome() {
       if (!response.ok) throw new Error(result.error || "Could not save this menu item.");
       updateMenuItem({
         id: result.item.id,
+        description: result.item.description,
         price: result.item.price_inr,
         quoteOnly: result.item.quote_only,
         imageUrl: result.item.image_url || ""
@@ -543,6 +547,15 @@ export default function NightersHome() {
             <button type="button" className={styles.closeButton} onClick={() => setEditingMenuItem(null)} aria-label="Close menu editor">×</button>
             <span className={styles.kicker}>ADMIN MENU EDIT</span>
             <h2 id="menu-editor-title">{editingMenuItem.name}</h2>
+            <label className={styles.menuEditorField}>
+              Description
+              <textarea
+                value={editDescription}
+                onChange={(event) => setEditDescription(event.target.value)}
+                placeholder="Describe this menu item"
+                maxLength={500}
+              />
+            </label>
             {(editImagePreview || editingMenuItem.imageUrl) ? (
               <img
                 className={styles.menuEditorPreview}

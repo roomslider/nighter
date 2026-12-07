@@ -129,7 +129,8 @@
 .menuEditor h2 { margin: 6px 44px 14px 0; color: #ff8a1f; font-size: 21px; }
 .menuEditorPreview, .menuEditorNoImage { display: grid; width: 100%; height: 190px; margin-bottom: 16px; place-items: center; border: 1px solid #302b3b; border-radius: 12px; background: #18161f; color: #a394aa; object-fit: cover; }
 .menuEditorField { display: grid; gap: 7px; margin: 12px 0; color: #f3e9fa; font-size: 13px; font-weight: 700; }
-.menuEditorField input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #45404e; border-radius: 10px; background: #100f16; color: #f3e9fa; }
+.menuEditorField input, .menuEditorField textarea { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #45404e; border-radius: 10px; background: #100f16; color: #f3e9fa; }
+.menuEditorField textarea { min-height: 88px; resize: vertical; }
 .menuEditorField input[type="file"] { height: auto; padding: 8px; font-size: 12px; }
 .menuEditorField input:disabled { opacity: .55; }
 .menuEditorQuote { display: inline-flex; align-items: center; gap: 8px; margin: 2px 0 8px; color: #a394aa; font-size: 13px; }
