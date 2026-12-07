@@ -91,3 +91,6 @@
     width: 100%;
   }
 }
+.policyConsent { display: flex; align-items: flex-start; gap: 9px; color: #a394aa; font-size: 12px; line-height: 1.5; }
+.policyConsent input { width: 18px; height: 18px; flex: 0 0 18px; margin: 0; accent-color: #ff8a1f; }
+.policyConsent a { color: #ffad5c; }

@@ -795,6 +795,13 @@ export default function CartPanel() {
                   </select>
                 </label>
               </div>
+              <label className={checkoutStyles.policyConsent}>
+                <input type="checkbox" required />
+                <span>
+                  I agree to the <Link href="/terms">Terms</Link> and <Link href="/refunds">Refund Policy</Link>,
+                  and have read the <Link href="/privacy">Privacy Policy</Link>.
+                </span>
+              </label>
               {unavailable.length > 0 && <p className={styles.error}>Remove quote-only or unavailable items before checkout.</p>}
               {error && <p className={styles.error} role="alert">{error}</p>}
               <button className={styles.primaryButton} type="submit" disabled={busy || !session || !deliveryPin || pendingDeliveryPin || !itemCount || remaining > 0 || unavailable.length > 0}>

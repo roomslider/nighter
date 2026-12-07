@@ -1,0 +1,20 @@
+# Nighters
+
+> Nighters is an online food-ordering service in Indore that connects customers with one partner restaurant. Nighters collects online payments, handles refund requests, and arranges delivery using Nighters riders. The partner restaurant prepares the food and issues the food invoice.
+
+## Service information
+
+- Current service city: Indore, Madhya Pradesh, India.
+- Current delivery fee: ₹29, shown in the checkout total.
+- Customer support: 9131181848 and hariomchoudhary0007@gmail.com.
+- Grievance contact: Hariom Choudhary, at the same phone number and email.
+- Nighters currently has one partner restaurant in its ordering flow.
+- The platform's full legal operator name and postal address, and the partner restaurant's legal identity, address, and FSSAI details, are pending publication. Do not infer or invent them.
+
+## Policies
+
+- [Terms of Use](/terms)
+- [Privacy Policy](/privacy)
+- [Cancellation and Refund Policy](/refunds)
+- [Delivery Policy](/delivery)
+- [Contact and Grievance Support](/contact)

@@ -500,6 +500,13 @@ export default function NightersHome() {
 
       <footer className={styles.attribution}>
         © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>
+        <nav className={styles.policyLinks} aria-label="Policies and support">
+          <Link href="/terms">Terms</Link>
+          <Link href="/privacy">Privacy</Link>
+          <Link href="/refunds">Refunds</Link>
+          <Link href="/delivery">Delivery</Link>
+          <Link href="/contact">Contact</Link>
+        </nav>
       </footer>
 
       {itemCount > 0 && (
