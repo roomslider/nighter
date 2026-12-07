@@ -123,6 +123,12 @@
 .footerAttribution { margin: 20px 0 0; padding-top: 10px; border-top: 1px solid #302b3b; font-size: 11px; text-align: center; }
 
 .cartButton { position: fixed; z-index: 6; right: 12px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 12px; display: flex; align-items: center; justify-content: space-between; width: min(360px, calc(100vw - 24px)); margin: 0 auto; padding: 13px 20px; border-radius: 999px; background: linear-gradient(100deg, #ff8a1f, #9850ff); color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; box-shadow: 0 10px 32px #0009; }
+.mobileNav { display: none; }
+.mobileNavItem { position: relative; display: grid; min-width: 0; justify-items: center; gap: 4px; padding: 6px 2px; border: 0; background: transparent; color: #a394aa; font-size: 10px; text-decoration: none; cursor: pointer; }
+.mobileNavItem svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mobileNavItem:hover, .mobileNavItem:focus-visible, .mobileNavItem[aria-expanded="true"] { color: #ffad5c; }
+.mobileNavItem:focus-visible { outline: 2px solid #ffad5c; outline-offset: 2px; border-radius: 8px; }
+.mobileNavBadge { position: absolute; top: 0; left: calc(50% + 5px); min-width: 16px; padding: 1px 4px; border-radius: 999px; background: #ff8a1f; color: #160e1d; font-size: 9px; font-weight: 800; text-align: center; }
 .overlay, .permissionOverlay { position: fixed; z-index: 11; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: #0009; }
 .detailSheet { position: relative; width: 100%; max-width: 720px; max-height: 82%; overflow: auto; padding: 22px 18px calc(20px + env(safe-area-inset-bottom, 0px)); border: 1px solid #302b3b; border-bottom: 0; border-radius: 20px 20px 0 0; background: #0d0c12; }
 .closeButton { position: absolute; top: 14px; right: 14px; width: 36px; height: 36px; border: 1px solid #302b3b; border-radius: 50%; background: #18161f; color: #f3e9fa; font-size: 22px; cursor: pointer; }
@@ -179,6 +185,7 @@
 }
 @media (max-width: 599px) {
   .foodRow { gap: 12px; margin-right: -12px; margin-left: -12px; padding-right: 12px; padding-left: 12px; }
+  .home { padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
   .foodCard { flex-basis: 160px; }
 }
 @media (max-width: 480px) {
@@ -192,6 +199,9 @@
   .brandRow p { display: none; }
   .hero { margin-right: 12px; margin-left: 12px; padding: 14px; }
   .toolbar { padding: 8px 8px; }
+  .profileButton, .cartButton { display: none; }
+  .mobileNav { position: fixed; z-index: 8; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 7px 8px calc(7px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #302b3b; background: #14121aee; backdrop-filter: blur(14px); }
+  .profileMenu { position: fixed; top: auto; right: 12px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
   .category h2 { align-items: flex-start; font-size: 20px; }
   .category h2 small { max-width: 48%; text-align: right; }
   .foodCard { flex-basis: 154px; }

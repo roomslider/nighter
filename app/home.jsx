@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "./home.module.css";
 import { useCart, useMenu, useMenuItemUpdater } from "./app-providers";
@@ -36,6 +36,7 @@ export default function NightersHome() {
   const updateMenuItem = useMenuItemUpdater();
   const { cart, setQuantity } = useCart();
   const [search, setSearch] = useState("");
+  const searchInputRef = useRef(null);
   const [activeCategory, setActiveCategory] = useState(0);
   const [selectedItem, setSelectedItem] = useState(null);
   const [editingMenuItem, setEditingMenuItem] = useState(null);
@@ -296,6 +297,10 @@ export default function NightersHome() {
     setQuantity(item.id, (line?.quantity || 0) + delta);
   }
 
+  function focusMenuSearch() {
+    searchInputRef.current?.focus();
+  }
+
   function openMenuEditor(item) {
     setEditingMenuItem(item);
     setEditPrice(item.price === null ? "" : String(item.price));
@@ -429,7 +434,7 @@ export default function NightersHome() {
       </section>
 
       <div className={styles.toolbar}>
-        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search menu…" aria-label="Search menu" />
+        <input ref={searchInputRef} type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search menu…" aria-label="Search menu" />
         <nav className={styles.tabs} aria-label="Menu categories">
           {menu.map((category, index) => (
             <button
@@ -523,6 +528,33 @@ export default function NightersHome() {
           © Nighters · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>
         </p>
       </footer>
+
+      <nav className={styles.mobileNav} aria-label="Main navigation">
+        <Link className={styles.mobileNavItem} href="/" aria-label="Home">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z" /></svg>
+          <span>Home</span>
+        </Link>
+        <button className={styles.mobileNavItem} type="button" onClick={focusMenuSearch} aria-label="Search menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>
+          <span>Search</span>
+        </button>
+        <Link className={styles.mobileNavItem} href="/cart" aria-label={`Cart, ${itemCount} items`}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.2 11.2a2 2 0 0 0 2 1.6h8.5a2 2 0 0 0 1.9-1.4L22 8H6" /><circle cx="10" cy="20" r="1" /><circle cx="18" cy="20" r="1" /></svg>
+          {itemCount > 0 && <span className={styles.mobileNavBadge}>{itemCount}</span>}
+          <span>Cart</span>
+        </Link>
+        <button
+          className={styles.mobileNavItem}
+          type="button"
+          aria-label="Profile"
+          aria-expanded={accountMenuOpen}
+          aria-controls="account-menu"
+          onClick={() => setAccountMenuOpen((open) => !open)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
+          <span>Profile</span>
+        </button>
+      </nav>
 
       {itemCount > 0 && (
         <Link className={styles.cartButton} href="/cart" aria-label={`View cart, ${itemCount} items, ₹${orderTotal}`}>
