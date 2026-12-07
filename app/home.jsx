@@ -63,6 +63,15 @@ export default function NightersHome() {
   const [showGoogleLogin, setShowGoogleLogin] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  useEffect(() => {
+    function focusMenuSearch() {
+      searchInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      searchInputRef.current?.focus();
+    }
+    window.addEventListener("nighters:focus-menu-search", focusMenuSearch);
+    return () => window.removeEventListener("nighters:focus-menu-search", focusMenuSearch);
+  }, []);
+
   const showGoogleLoginFallback = useCallback(() => {
     try {
       if (localStorage.getItem("nighters-google-login-seen") !== "yes") {
@@ -360,10 +369,6 @@ export default function NightersHome() {
     }
   }
 
-  function focusMenuSearch() {
-    searchInputRef.current?.focus();
-  }
-
   function openItemDetails(item) {
     setDetailImageError(false);
     setSelectedItem(item);
@@ -502,7 +507,7 @@ export default function NightersHome() {
       </section>
 
       <div className={styles.toolbar}>
-        <input ref={searchInputRef} type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search menu…" aria-label="Search menu" />
+        <input id="menu-search" ref={searchInputRef} type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search menu…" aria-label="Search menu" />
         <nav className={styles.tabs} aria-label="Menu categories">
           {menu.map((category, index) => (
             <button
@@ -596,33 +601,6 @@ export default function NightersHome() {
           © Nighters · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>
         </p>
       </footer>
-
-      <nav className={styles.mobileNav} aria-label="Main navigation">
-        <Link className={styles.mobileNavItem} href="/" aria-label="Home">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z" /></svg>
-          <span>Home</span>
-        </Link>
-        <button className={styles.mobileNavItem} type="button" onClick={focusMenuSearch} aria-label="Search menu">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>
-          <span>Search</span>
-        </button>
-        <Link className={styles.mobileNavItem} href="/cart" aria-label={`Cart, ${itemCount} items`}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.2 11.2a2 2 0 0 0 2 1.6h8.5a2 2 0 0 0 1.9-1.4L22 8H6" /><circle cx="10" cy="20" r="1" /><circle cx="18" cy="20" r="1" /></svg>
-          {itemCount > 0 && <span className={styles.mobileNavBadge}>{itemCount}</span>}
-          <span>Cart</span>
-        </Link>
-        <button
-          className={styles.mobileNavItem}
-          type="button"
-          aria-label="Profile"
-          aria-expanded={accountMenuOpen}
-          aria-controls="account-menu"
-          onClick={() => setAccountMenuOpen((open) => !open)}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
-          <span>Profile</span>
-        </button>
-      </nav>
 
       <Link
         ref={cartBarRef}

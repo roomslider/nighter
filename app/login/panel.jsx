@@ -10,7 +10,7 @@ import PasswordLogin from "../auth/password-login";
 
 function getReturnPath() {
   const requested = new URLSearchParams(window.location.search).get("next");
-  return ["/", "/cart", "/account", "/current-order", "/profile"].includes(requested) ? requested : "/account";
+  return ["/", "/cart", "/checkout", "/account", "/current-order", "/profile"].includes(requested) ? requested : "/account";
 }
 
 export default function LoginPanel() {

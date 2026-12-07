@@ -1,0 +1,104 @@
+"use client";
+
+import styles from "./checkout.module.css";
+
+export default function OrderSummary({
+  lines,
+  setQuantity,
+  subtotal,
+  deliveryFee,
+  discount,
+  total,
+  couponCode,
+  onCouponChange,
+  onApplyCoupon,
+  couponBusy,
+  couponMessage,
+  paymentMethod,
+  onPaymentMethodChange
+}) {
+  return (
+    <>
+      <section className={styles.orderItems} aria-label="Order items">
+        {lines.map(({ line, item }) => (
+          <article className={styles.orderItem} key={line.id}>
+            <div className={styles.orderItemInfo}>
+              <strong>{item?.name || "Item no longer available"}</strong>
+              {(line.cheese || line.paneer) && (
+                <small>{[line.cheese && "Cheese", line.paneer && "Paneer"].filter(Boolean).join(" · ")}</small>
+              )}
+              <span>₹{item ? (item.price + (line.cheese ? 19 : 0) + (line.paneer ? 19 : 0)) * line.quantity : 0}</span>
+            </div>
+            <div className={styles.quantity}>
+              <button
+                type="button"
+                aria-label={`Remove one ${item?.name || "item"}`}
+                onClick={() => setQuantity(line.id, line.quantity - 1)}
+              >
+                −
+              </button>
+              <span aria-live="polite">{line.quantity}</span>
+              <button
+                type="button"
+                aria-label={`Add one ${item?.name || "item"}`}
+                disabled={line.quantity >= 50}
+                onClick={() => setQuantity(line.id, line.quantity + 1)}
+              >
+                +
+              </button>
+            </div>
+          </article>
+        ))}
+      </section>
+
+      <section className={styles.couponBox} aria-label="Coupon code">
+        <label htmlFor="checkout-coupon">Coupon code</label>
+        <div>
+          <input
+            id="checkout-coupon"
+            value={couponCode}
+            maxLength={32}
+            onChange={(event) => onCouponChange(event.target.value.toUpperCase())}
+            placeholder="Enter coupon code"
+          />
+          <button type="button" disabled={couponBusy || !couponCode.trim()} onClick={onApplyCoupon}>
+            {couponBusy ? "Checking…" : "Apply"}
+          </button>
+        </div>
+        {couponMessage && <p role="status">{couponMessage}</p>}
+      </section>
+
+      <section className={styles.bill} aria-label="Bill summary">
+        <h2>Bill summary</h2>
+        <div><span>Item total</span><strong>₹{subtotal}</strong></div>
+        <div><span>Delivery fee</span><strong>{deliveryFee ? `₹${deliveryFee}` : "FREE"}</strong></div>
+        {discount > 0 && <div><span>Discount</span><strong>−₹{discount}</strong></div>}
+        <div className={styles.grandTotal}><span>Grand total</span><strong>₹{total}</strong></div>
+      </section>
+
+      <fieldset className={styles.paymentMethods}>
+        <legend>Payment method</legend>
+        <label>
+          <input
+            type="radio"
+            name="checkout-payment"
+            value="cod"
+            checked={paymentMethod === "cod"}
+            onChange={() => onPaymentMethodChange("cod")}
+          />
+          <span>Cash on delivery</span>
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="checkout-payment"
+            value="upi"
+            checked={paymentMethod === "upi"}
+            onChange={() => onPaymentMethodChange("upi")}
+          />
+          <span>UPI</span>
+        </label>
+      </fieldset>
+    </>
+  );
+}

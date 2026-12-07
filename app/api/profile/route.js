@@ -30,15 +30,17 @@ function normalizeAddresses(value) {
     if (!entry || typeof entry !== "object") return null;
     const type = clean(entry.type, 20).toLowerCase();
     const label = type === "other" ? clean(entry.label, 40) : ADDRESS_LABELS[type];
-    const flatRoom = clean(entry.flatRoom, 120);
+    const flatRoom = clean(entry.house || entry.flatRoom, 120);
+    const floor = clean(entry.floor, 60);
     const area = clean(entry.area || entry.address, 300);
     const landmark = clean(entry.landmark, 120);
-    const address = [flatRoom, area, landmark].filter(Boolean).join(", ");
+    const address = [flatRoom, floor, area, landmark].filter(Boolean).join(", ");
+    const fullAddress = clean(entry.fullAddress, 500) || address;
     const hasLatitude = entry.latitude != null;
     const hasLongitude = entry.longitude != null;
     if (!ADDRESS_TYPES.includes(type) || !label || area.length < 2) return null;
     if (hasLatitude !== hasLongitude) return null;
-    const normalized = { type, label, flatRoom, area, landmark, address };
+    const normalized = { type, label, house: flatRoom, flatRoom, floor, area, landmark, address, fullAddress };
     if (hasLatitude) {
       if (typeof entry.latitude !== "number" || !Number.isFinite(entry.latitude) ||
           entry.latitude < -90 || entry.latitude > 90 ||
@@ -152,7 +154,7 @@ export async function PATCH(request) {
 
     const addresses = Array.isArray(current?.addresses) ? current.addresses : [];
     const addressKey = (entry) =>
-      `${entry.type}:${entry.label}:${entry.flatRoom || ""}:${entry.area || entry.address}:${entry.landmark || ""}`
+      `${entry.type}:${entry.label}:${entry.house || entry.flatRoom || ""}:${entry.floor || ""}:${entry.area || entry.address}:${entry.landmark || ""}`
         .replace(/\s+/g, " ")
         .toLowerCase();
     const existingIndex = addresses.findIndex((entry) =>

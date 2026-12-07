@@ -1,6 +1,7 @@
 import "./globals.css";
 import "leaflet/dist/leaflet.css";
 import { AppProviders } from "./app-providers";
+import AppNavigation from "./app-navigation";
 import PageTracker from "./page-tracker";
 import { getSiteUrl } from "../lib/site-url.js";
 
@@ -34,7 +35,7 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body><AppProviders><PageTracker />{children}</AppProviders></body>
+      <body><AppProviders><PageTracker />{children}<AppNavigation /></AppProviders></body>
     </html>
   );
 }

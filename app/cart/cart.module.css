@@ -1,4 +1,4 @@
-.page { width: min(100% - 32px, 720px); min-height: 100vh; margin: 0 auto; padding: 24px 0 64px; }
+.page { width: min(100% - 32px, 720px); min-height: 100vh; margin: 0 auto; padding: 24px 0 calc(88px + env(safe-area-inset-bottom, 0px)); }
 .backLink { display: inline-block; margin-bottom: 18px; color: #ffad5c; text-decoration: none; }
 .heading { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
 .heading h1 { margin: 0; font-size: 24px; letter-spacing: -.4px; }
@@ -57,6 +57,7 @@
 .error { margin: 0; color: #ff9292; font-size: 13px; }
 .primaryButton, .secondaryButton { display: block; width: 100%; min-height: 48px; padding: 13px 16px; border: 0; border-radius: 13px; background: linear-gradient(100deg, #ff8a1f, #9850ff); color: #fff; font-weight: 800; text-align: center; text-decoration: none; cursor: pointer; }
 .primaryButton:disabled { background: #393440; color: #aaa2b1; cursor: not-allowed; }
+.primaryButton[aria-disabled="true"] { background: #393440; color: #aaa2b1; cursor: not-allowed; }
 .secondaryButton { margin-top: 9px; border: 1px solid #302b3b; background: transparent; color: #f3e9fa; }
 .receipt { margin-top: 18px; padding: 20px; border: 1px solid #553b61; border-radius: 16px; background: linear-gradient(115deg, #ff7a1b18, #7535aa24 70%), #18161f; }
 .receipt h1 { margin: 8px 0; font-size: 25px; }
@@ -64,7 +65,7 @@
 .receipt strong { font-size: 17px; }
 .cartMinimumBar {
   position: sticky;
-  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px));
   z-index: 5;
   display: flex;
   align-items: center;
