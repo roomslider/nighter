@@ -111,7 +111,15 @@ export function AppProviders({ children }) {
   }, []);
 
   const clearCart = useCallback(() => setCart({}), []);
-  const menuValue = useMemo(() => ({ menu }), [menu]);
+  const updateMenuItem = useCallback((updatedItem) => {
+    setMenu((current) => current.map((category) => ({
+      ...category,
+      items: category.items.map((item) =>
+        item.id === updatedItem.id ? { ...item, ...updatedItem } : item
+      )
+    })));
+  }, []);
+  const menuValue = useMemo(() => ({ menu, updateMenuItem }), [menu, updateMenuItem]);
   const cartValue = useMemo(
     () => ({ cart, setQuantity, toggleAddon, removeItem, clearCart }),
     [cart, setQuantity, toggleAddon, removeItem, clearCart]
@@ -128,6 +136,12 @@ export function useMenu() {
   const context = useContext(MenuContext);
   if (!context) throw new Error("useMenu must be used inside AppProviders.");
   return context.menu;
+}
+
+export function useMenuItemUpdater() {
+  const context = useContext(MenuContext);
+  if (!context) throw new Error("useMenuItemUpdater must be used inside AppProviders.");
+  return context.updateMenuItem;
 }
 
 export function useCart() {

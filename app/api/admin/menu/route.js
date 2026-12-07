@@ -38,11 +38,54 @@ export async function PATCH(request) {
     if (typeof input.active !== "boolean") return jsonError("Active must be true or false.", 400);
     update.active = input.active;
   }
+  if (input.name !== undefined) {
+    if (typeof input.name !== "string" || !input.name.trim() || input.name.trim().length > 160) {
+      return jsonError("Menu item name is required and must be 160 characters or fewer.", 400);
+    }
+    update.name = input.name.trim();
+  }
+  if (input.category !== undefined) {
+    if (typeof input.category !== "string" || !input.category.trim() || input.category.trim().length > 80) {
+      return jsonError("Category is required and must be 80 characters or fewer.", 400);
+    }
+    update.category = input.category.trim();
+  }
+  if (input.subcategory !== undefined) {
+    if (typeof input.subcategory !== "string" || input.subcategory.trim().length > 80) {
+      return jsonError("Subcategory must be 80 characters or fewer.", 400);
+    }
+    update.subcategory = input.subcategory.trim();
+  }
   if (input.description !== undefined) {
     if (typeof input.description !== "string" || input.description.length > 500) {
       return jsonError("Description must be 500 characters or fewer.", 400);
     }
     update.description = input.description.trim();
+  }
+  if (input.imageUrl !== undefined) {
+    if (input.imageUrl === null) {
+      update.image_url = null;
+    } else {
+      if (typeof input.imageUrl !== "string" || input.imageUrl.length > 2048) {
+        return jsonError("Image URL is invalid.", 400);
+      }
+      let imageUrl;
+      try {
+        imageUrl = new URL(input.imageUrl);
+      } catch {
+        return jsonError("Image URL is invalid.", 400);
+      }
+      const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+      if (
+        !cloudName ||
+        imageUrl.protocol !== "https:" ||
+        imageUrl.hostname !== "res.cloudinary.com" ||
+        !imageUrl.pathname.startsWith(`/${cloudName}/image/upload/`)
+      ) {
+        return jsonError("Choose an image uploaded to this Cloudinary account.", 400);
+      }
+      update.image_url = imageUrl.toString();
+    }
   }
   if (input.quoteOnly !== undefined) {
     if (typeof input.quoteOnly !== "boolean") return jsonError("Quote-only must be true or false.", 400);

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import PasswordLogin from "../auth/password-login";
 import StaffReviews from "../reviews/staff-reviews";
+import { uploadMenuImage } from "../../lib/cloudinary-upload.js";
 
 const NEXT_ORDER_STATUSES = {
   placed: ["accepted", "rejected", "cancelled"],
@@ -85,6 +86,11 @@ export default function AdminPanel() {
   const [staffEmail, setStaffEmail] = useState("");
   const [staffRole, setStaffRole] = useState("kitchen");
   const [prices, setPrices] = useState({});
+  const [descriptions, setDescriptions] = useState({});
+  const [menuNames, setMenuNames] = useState({});
+  const [menuCategories, setMenuCategories] = useState({});
+  const [menuSubcategories, setMenuSubcategories] = useState({});
+  const [uploadingImageId, setUploadingImageId] = useState(null);
   const [couponDraft, setCouponDraft] = useState({
     code: "",
     discountType: "percent",
@@ -149,6 +155,10 @@ export default function AdminPanel() {
       const menuData = menuResult.value;
       setMenu(menuData.items);
       setPrices(Object.fromEntries(menuData.items.map((item) => [item.id, item.price_inr ?? ""])));
+      setDescriptions(Object.fromEntries(menuData.items.map((item) => [item.id, item.description ?? ""])));
+      setMenuNames(Object.fromEntries(menuData.items.map((item) => [item.id, item.name ?? ""])));
+      setMenuCategories(Object.fromEntries(menuData.items.map((item) => [item.id, item.category ?? ""])));
+      setMenuSubcategories(Object.fromEntries(menuData.items.map((item) => [item.id, item.subcategory ?? ""])));
     } else errors.push(`Menu: ${menuResult.reason.message}`);
     if (staffResult.status === "fulfilled") setStaff(staffResult.value.staff);
     else errors.push(`Staff: ${staffResult.reason.message}`);
@@ -210,11 +220,62 @@ export default function AdminPanel() {
     try {
       const body = { id: item.id, active: item.active };
       if (prices[item.id] !== "" && prices[item.id] !== null) body.priceInr = Number(prices[item.id]);
+      body.name = String(menuNames[item.id] ?? "").trim();
+      body.category = String(menuCategories[item.id] ?? "").trim();
+      body.subcategory = String(menuSubcategories[item.id] ?? "").trim();
+      body.description = String(descriptions[item.id] ?? "").trim();
       await api("/api/admin/menu", { method: "PATCH", body: JSON.stringify(body) });
       setMessage(`${item.name} saved.`);
       await loadAdminData();
     } catch (error) {
       setMessage(error.message);
+    }
+  }
+
+  async function uploadMenuPhoto(item, event) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (!session?.access_token) {
+      setMessage("Sign in again before uploading a menu photo.");
+      return;
+    }
+
+    setUploadingImageId(item.id);
+    try {
+      const imageUrl = await uploadMenuImage(file, session.access_token);
+      const result = await api("/api/admin/menu", {
+        method: "PATCH",
+        body: JSON.stringify({ id: item.id, imageUrl })
+      });
+      setMenu((current) => current.map((entry) =>
+        entry.id === item.id ? result.item : entry
+      ));
+      setMessage(`${item.name} photo updated.`);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setUploadingImageId(null);
+    }
+  }
+
+  async function removeMenuPhoto(item) {
+    if (!window.confirm(`Remove the photo for ${item.name}?`)) return;
+    setUploadingImageId(item.id);
+    try {
+      const result = await api("/api/admin/menu", {
+        method: "PATCH",
+        body: JSON.stringify({ id: item.id, imageUrl: null })
+      });
+      setMenu((current) => current.map((entry) =>
+        entry.id === item.id ? result.item : entry
+      ));
+      setMessage(`${item.name} photo removed.`);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setUploadingImageId(null);
     }
   }
 
@@ -664,11 +725,56 @@ export default function AdminPanel() {
                   <section className="admin-menu-items">
                     {items.map((item) => (
                       <article className="portal-card admin-menu-item" key={item.id}>
-                        <div className="admin-menu-info">
-                          <strong>{item.name}</strong>
-                          <p className="portal-muted">
-                            {item.subcategory || "General"}{item.quote_only ? " · Price on request" : ""}
-                          </p>
+                        <div className="portal-form admin-menu-fields">
+                          <input
+                            aria-label={`Name for ${item.name}`}
+                            value={menuNames[item.id] ?? ""}
+                            onChange={(event) => setMenuNames({ ...menuNames, [item.id]: event.target.value })}
+                            placeholder="Item name"
+                          />
+                          <input
+                            aria-label={`Category for ${item.name}`}
+                            value={menuCategories[item.id] ?? ""}
+                            onChange={(event) => setMenuCategories({ ...menuCategories, [item.id]: event.target.value })}
+                            placeholder="Category"
+                          />
+                          <input
+                            aria-label={`Subcategory for ${item.name}`}
+                            value={menuSubcategories[item.id] ?? ""}
+                            onChange={(event) => setMenuSubcategories({ ...menuSubcategories, [item.id]: event.target.value })}
+                            placeholder="Subcategory"
+                          />
+                          <textarea
+                            aria-label={`Description for ${item.name}`}
+                            value={descriptions[item.id] ?? ""}
+                            onChange={(event) => setDescriptions({ ...descriptions, [item.id]: event.target.value })}
+                            placeholder="Food description"
+                            maxLength={500}
+                          />
+                        </div>
+                        <div className="admin-menu-photo">
+                          {item.image_url
+                            ? <img src={item.image_url} alt="" loading="lazy" />
+                            : <span className="portal-muted">No photo</span>}
+                          <label>
+                            {uploadingImageId === item.id ? "Uploading…" : "Upload photo"}
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,image/avif"
+                              disabled={Boolean(uploadingImageId)}
+                              onChange={(event) => uploadMenuPhoto(item, event)}
+                            />
+                          </label>
+                          {item.image_url && (
+                            <button
+                              type="button"
+                              className="admin-menu-photo-remove"
+                              disabled={Boolean(uploadingImageId)}
+                              onClick={() => removeMenuPhoto(item)}
+                            >
+                              Remove photo
+                            </button>
+                          )}
                         </div>
                         <div className="portal-form admin-menu-controls">
                           <input aria-label={`Price for ${item.name}`} type="number" min="0" step="1" value={prices[item.id]} onChange={(event) => setPrices({ ...prices, [item.id]: event.target.value })} placeholder={item.quote_only ? "Set price (₹)" : "Price (₹)"} />

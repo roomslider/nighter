@@ -104,6 +104,13 @@ button, input, textarea, select { font: inherit; }
 .admin-menu-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 10px; padding: 10px; }
 .admin-menu-item { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; margin: 0; }
 .admin-menu-info p { margin: 4px 0 0; }
+.admin-menu-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.admin-menu-fields textarea { grid-column: 1 / -1; min-height: 84px; resize: vertical; }
+.admin-menu-photo { display: flex; min-width: 0; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
+.admin-menu-photo img { width: 64px; height: 64px; flex: 0 0 64px; border: 1px solid #393341; border-radius: 10px; object-fit: cover; }
+.admin-menu-photo label { display: grid; min-width: 0; gap: 5px; font-weight: 700; }
+.admin-menu-photo input { max-width: 100%; color: var(--text); font-size: 12px; }
+.admin-menu-photo-remove { flex: 0 0 auto; border-color: #713c46; color: #ffc4cb; }
 .admin-menu-controls { align-items: center; }
 .admin-menu-controls input:not([type="checkbox"]) { max-width: 150px; }
 .admin-menu-controls label { white-space: nowrap; }
@@ -170,6 +177,8 @@ button, input, textarea, select { font: inherit; }
   .admin-section-count { max-width: 42%; font-size: 11px; }
   .admin-section-content { margin: 10px; }
   .admin-menu-items { grid-template-columns: minmax(0, 1fr); padding: 8px; }
+  .admin-menu-fields { grid-template-columns: minmax(0, 1fr); }
+  .admin-menu-fields textarea { grid-column: 1; }
   .admin-menu-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
   .admin-menu-controls input:not([type="checkbox"]) { max-width: none; width: 100%; }
   .admin-menu-controls label { grid-column: 1; }

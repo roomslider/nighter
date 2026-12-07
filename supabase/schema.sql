@@ -38,6 +38,7 @@ create table if not exists public.menu_items (
   category text not null,
   subcategory text,
   description text not null default '',
+  image_url text,
   price_inr integer check (price_inr is null or price_inr >= 0),
   quote_only boolean not null default false,
   has_addons boolean not null default false,
@@ -48,6 +49,8 @@ create table if not exists public.menu_items (
     (quote_only and price_inr is null) or (not quote_only and price_inr is not null)
   )
 );
+
+alter table public.menu_items add column if not exists image_url text;
 
 create index if not exists menu_items_active_position_idx
   on public.menu_items (active, position);

@@ -87,6 +87,7 @@
 .foodArt { position: relative; isolation: isolate; display: grid; place-items: center; overflow: hidden; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 16px; background: linear-gradient(145deg, #39241f, #17151e); box-shadow: 0 6px 18px #0006; cursor: pointer; transition: transform .3s ease, box-shadow .3s ease; }
 .foodArt::before { position: absolute; z-index: -1; inset: 0; content: ""; background: radial-gradient(circle at 50% 42%, #ff8a1f3b, transparent 58%), linear-gradient(145deg, #883cff22, transparent 72%); }
 .foodArt::after { position: absolute; z-index: 2; top: 0; left: -80%; width: 50%; height: 100%; content: ""; pointer-events: none; background: linear-gradient(105deg, transparent 20%, #ffffff47 50%, transparent 80%); opacity: 0; transform: skewX(-18deg); }
+.foodImage { width: 100%; height: 100%; object-fit: cover; }
 .tone1 { background: linear-gradient(145deg, #30223f, #17151e); }
 .tone2 { background: linear-gradient(145deg, #3b2a1c, #17151e); }
 .tone3 { background: linear-gradient(145deg, #26313d, #17151e); }
@@ -99,6 +100,9 @@
 .foodName:hover { text-decoration: underline; text-decoration-color: #ff8a1f; text-underline-offset: 3px; }
 .foodSummary { display: -webkit-box; overflow: hidden; margin: 0; color: #a394aa; font-size: 11px; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .foodCardFooter { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 2px; }
+.adminMenuEdit { width: 100%; min-height: 34px; margin-top: 4px; padding: 6px 9px; border: 1px solid #6d4c86; border-radius: 8px; background: #211a2b; color: #ffad5c; font-size: 11px; font-weight: 750; cursor: pointer; }
+.adminMenuEdit:hover { border-color: #ff8a1f; background: #2a2034; }
+.menuEditorStatus { width: min(100% - 24px, 720px); margin: 12px auto; color: #8be0b3; font-size: 13px; text-align: center; }
 .quoteFooter { align-items: stretch; flex-direction: column; gap: 8px; }
 .foodPrice { color: #ff8a1f; font-size: 14px; font-weight: 800; white-space: nowrap; }
 .addButton, .quantity button { min-height: 40px; border: 0; border-radius: 8px; background: #ff8a1f; color: #1a1305; font-weight: 700; cursor: pointer; }
@@ -120,6 +124,22 @@
 .detailDescription { padding: 12px; border: 1px solid #302b3b; border-radius: 12px; background: #18161f; font-size: 14px; }
 .detailPrice { display: flex; justify-content: space-between; margin: 16px 0; font-size: 16px; }
 .detailAction { width: 100%; padding: 13px; border: 0; border-radius: 12px; background: linear-gradient(90deg, #ff8a1f, #9850ff); color: #160e1d; font-weight: 800; cursor: pointer; }
+.menuEditorOverlay { position: fixed; z-index: 15; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: #000b; }
+.menuEditor { position: relative; width: min(100%, 520px); max-height: 92dvh; overflow-y: auto; padding: 22px; border: 1px solid #553b61; border-radius: 20px; background: #121119; box-shadow: 0 24px 70px #000b; }
+.menuEditor h2 { margin: 6px 44px 14px 0; color: #ff8a1f; font-size: 21px; }
+.menuEditorPreview, .menuEditorNoImage { display: grid; width: 100%; height: 190px; margin-bottom: 16px; place-items: center; border: 1px solid #302b3b; border-radius: 12px; background: #18161f; color: #a394aa; object-fit: cover; }
+.menuEditorField { display: grid; gap: 7px; margin: 12px 0; color: #f3e9fa; font-size: 13px; font-weight: 700; }
+.menuEditorField input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #45404e; border-radius: 10px; background: #100f16; color: #f3e9fa; }
+.menuEditorField input[type="file"] { height: auto; padding: 8px; font-size: 12px; }
+.menuEditorField input:disabled { opacity: .55; }
+.menuEditorQuote { display: inline-flex; align-items: center; gap: 8px; margin: 2px 0 8px; color: #a394aa; font-size: 13px; }
+.menuEditorQuote input { width: 18px; height: 18px; accent-color: #ff8a1f; }
+.menuEditorHint { margin: 0 0 12px; color: #a394aa; font-size: 11px; }
+.menuEditorError { color: #ff8c8c; font-size: 13px; }
+.menuEditorActions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 14px; }
+.menuEditorActions button { min-height: 44px; padding: 10px; border: 0; border-radius: 10px; background: linear-gradient(100deg, #ff8a1f, #9850ff); color: #160e1d; font-weight: 800; cursor: pointer; }
+.menuEditorActions button:disabled { opacity: .6; cursor: wait; }
+.menuEditorActions .menuEditorCancel { border: 1px solid #45404e; background: #18161f; color: #f3e9fa; }
 .permissionOverlay { z-index: 12; align-items: center; padding: 20px; background: #08070dcc; backdrop-filter: blur(8px); }
 .permissionCard { width: min(100%, 380px); padding: 22px; border: 1px solid #553b61; border-radius: 20px; background: linear-gradient(145deg, #1d1725, #121119); box-shadow: 0 24px 70px #0009; }
 .permissionCard h2 { margin: 10px 0 8px; font-size: 22px; line-height: 1.2; }
@@ -176,6 +196,8 @@
   .cartButton { min-height: 52px; padding: 12px 16px; }
   .closeButton { width: 44px; height: 44px; }
   .detailSheet { max-height: 88dvh; padding: 20px 16px calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .menuEditor { padding: 18px 15px; }
+  .menuEditorPreview, .menuEditorNoImage { height: 160px; }
   .permissionOverlay { padding: 12px; }
 }
 @media (max-width: 380px) {

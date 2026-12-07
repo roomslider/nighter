@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "./home.module.css";
-import { useCart, useMenu } from "./app-providers";
+import { useCart, useMenu, useMenuItemUpdater } from "./app-providers";
 import { createBrowserClient } from "@supabase/ssr";
 import { dashboardPathForRole } from "../lib/role-routing.js";
+import { uploadMenuImage } from "../lib/cloudinary-upload.js";
 import GoogleLogin from "./auth/google-login";
 import GoogleOneTap from "./auth/google-one-tap";
 
@@ -32,10 +33,18 @@ function itemCategory(item) {
 export default function NightersHome() {
   const router = useRouter();
   const menu = useMenu();
+  const updateMenuItem = useMenuItemUpdater();
   const { cart, setQuantity } = useCart();
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState(0);
   const [selectedItem, setSelectedItem] = useState(null);
+  const [editingMenuItem, setEditingMenuItem] = useState(null);
+  const [editPrice, setEditPrice] = useState("");
+  const [editQuoteOnly, setEditQuoteOnly] = useState(false);
+  const [editImageFile, setEditImageFile] = useState(null);
+  const [editImagePreview, setEditImagePreview] = useState("");
+  const [savingMenuItem, setSavingMenuItem] = useState(false);
+  const [menuEditorMessage, setMenuEditorMessage] = useState("");
   const [heroIndex, setHeroIndex] = useState(0);
   const [location, setLocation] = useState({ primary: "Location not set", secondary: "Allow access to show your area" });
   const [locating, setLocating] = useState(false);
@@ -209,10 +218,13 @@ export default function NightersHome() {
   }, []);
 
   useEffect(() => {
-    if (!selectedItem) return undefined;
+    if (!selectedItem && !editingMenuItem) return undefined;
     const previousOverflow = document.body.style.overflow;
     const closeOnEscape = (event) => {
-      if (event.key === "Escape") setSelectedItem(null);
+      if (event.key === "Escape") {
+        setSelectedItem(null);
+        setEditingMenuItem(null);
+      }
     };
     document.body.style.overflow = "hidden";
     document.addEventListener("keydown", closeOnEscape);
@@ -220,7 +232,17 @@ export default function NightersHome() {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [selectedItem]);
+  }, [selectedItem, editingMenuItem]);
+
+  useEffect(() => {
+    if (!editImageFile || !editingMenuItem) {
+      setEditImagePreview("");
+      return undefined;
+    }
+    const preview = URL.createObjectURL(editImageFile);
+    setEditImagePreview(preview);
+    return () => URL.revokeObjectURL(preview);
+  }, [editImageFile, editingMenuItem]);
 
   useEffect(() => {
     const sections = menu.map((_, index) => document.getElementById(`category-${index}`)).filter(Boolean);
@@ -271,6 +293,60 @@ export default function NightersHome() {
   function addOrChange(item, delta) {
     const line = cart[item.id];
     setQuantity(item.id, (line?.quantity || 0) + delta);
+  }
+
+  function openMenuEditor(item) {
+    setEditingMenuItem(item);
+    setEditPrice(item.price === null ? "" : String(item.price));
+    setEditQuoteOnly(item.quoteOnly);
+    setEditImageFile(null);
+    setMenuEditorMessage("");
+  }
+
+  async function saveMenuItemEdit(event) {
+    event.preventDefault();
+    if (!editingMenuItem || !session?.access_token) return;
+
+    const priceInr = Number(editPrice);
+    if (!editQuoteOnly && (!Number.isInteger(priceInr) || priceInr < 0)) {
+      setMenuEditorMessage("Enter a non-negative whole-number price.");
+      return;
+    }
+
+    setSavingMenuItem(true);
+    setMenuEditorMessage("");
+    try {
+      const imageUrl = editImageFile
+        ? await uploadMenuImage(editImageFile, session.access_token)
+        : undefined;
+      const response = await fetch("/api/admin/menu", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          id: editingMenuItem.id,
+          quoteOnly: editQuoteOnly,
+          ...(editQuoteOnly ? {} : { priceInr }),
+          ...(imageUrl ? { imageUrl } : {})
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not save this menu item.");
+      updateMenuItem({
+        id: result.item.id,
+        price: result.item.price_inr,
+        quoteOnly: result.item.quote_only,
+        imageUrl: result.item.image_url || ""
+      });
+      setMenuEditorMessage(`${editingMenuItem.name} updated.`);
+      setEditingMenuItem(null);
+    } catch (error) {
+      setMenuEditorMessage(error.message);
+    } finally {
+      setSavingMenuItem(false);
+    }
   }
 
   if (!authReady || staffDashboard) {
@@ -384,8 +460,10 @@ export default function NightersHome() {
                         key={item.id}
                         item={item}
                         artIndex={index}
+                        isAdmin={role === "admin"}
                         line={cart[item.id]}
                         onDetail={() => setSelectedItem(item)}
+                        onEdit={() => openMenuEditor(item)}
                         onChange={(delta) => addOrChange(item, delta)}
                         onEnquire={() => enquire(item)}
                       />
@@ -399,8 +477,10 @@ export default function NightersHome() {
                       key={item.id}
                       item={item}
                       artIndex={index}
+                      isAdmin={role === "admin"}
                       line={cart[item.id]}
                       onDetail={() => setSelectedItem(item)}
+                      onEdit={() => openMenuEditor(item)}
                       onChange={(delta) => addOrChange(item, delta)}
                       onEnquire={() => enquire(item)}
                     />
@@ -412,6 +492,7 @@ export default function NightersHome() {
         })}
         {!filteredMenu.some((category) => category.items.length) && <p className={styles.noResults}>No items found.</p>}
       </main>
+      {menuEditorMessage && !editingMenuItem && <p className={styles.menuEditorStatus} role="status">{menuEditorMessage}</p>}
 
       <footer className={styles.attribution}>
         © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>
@@ -449,6 +530,68 @@ export default function NightersHome() {
         </div>
       )}
 
+      {editingMenuItem && (
+        <div className={styles.menuEditorOverlay} role="presentation" onClick={() => setEditingMenuItem(null)}>
+          <form
+            className={styles.menuEditor}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="menu-editor-title"
+            onSubmit={saveMenuItemEdit}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button type="button" className={styles.closeButton} onClick={() => setEditingMenuItem(null)} aria-label="Close menu editor">×</button>
+            <span className={styles.kicker}>ADMIN MENU EDIT</span>
+            <h2 id="menu-editor-title">{editingMenuItem.name}</h2>
+            {(editImagePreview || editingMenuItem.imageUrl) ? (
+              <img
+                className={styles.menuEditorPreview}
+                src={editImagePreview || editingMenuItem.imageUrl}
+                alt=""
+              />
+            ) : (
+              <div className={styles.menuEditorNoImage}>No product photo uploaded</div>
+            )}
+            <label className={styles.menuEditorField}>
+              Price (₹)
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={editPrice}
+                disabled={editQuoteOnly}
+                onChange={(event) => setEditPrice(event.target.value)}
+                placeholder="Enter price"
+              />
+            </label>
+            <label className={styles.menuEditorQuote}>
+              <input
+                type="checkbox"
+                checked={editQuoteOnly}
+                onChange={(event) => setEditQuoteOnly(event.target.checked)}
+              />
+              Price on request
+            </label>
+            <label className={styles.menuEditorField}>
+              Product photo
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/avif"
+                onChange={(event) => setEditImageFile(event.target.files?.[0] || null)}
+              />
+            </label>
+            <p className={styles.menuEditorHint}>JPG, PNG, WebP or AVIF · max 8 MB · stored in Cloudinary</p>
+            {menuEditorMessage && <p className={styles.menuEditorError} role="status">{menuEditorMessage}</p>}
+            <div className={styles.menuEditorActions}>
+              <button type="submit" disabled={savingMenuItem}>
+                {savingMenuItem ? "Saving…" : "Save changes"}
+              </button>
+              <button type="button" className={styles.menuEditorCancel} disabled={savingMenuItem} onClick={() => setEditingMenuItem(null)}>Cancel</button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {showPermissions && (
         <div className={styles.permissionOverlay} role="dialog" aria-modal="true" aria-labelledby="permission-title">
           <section className={styles.permissionCard}>
@@ -479,13 +622,16 @@ export default function NightersHome() {
   );
 }
 
-function ProductCard({ item, line, artIndex, onDetail, onChange, onEnquire }) {
+function ProductCard({ item, line, artIndex, isAdmin, onDetail, onEdit, onChange, onEnquire }) {
+  const [imageError, setImageError] = useState(false);
   const categoryIndex = artIndex % FOOD_ART.length;
   const price = item.quoteOnly ? "Price on request" : `₹${item.price}`;
   return (
     <article className={styles.foodCard}>
       <button className={`${styles.foodArt} ${styles[`tone${categoryIndex % 6}`]}`} type="button" onClick={onDetail} aria-label={`View ${item.name} details`}>
-        <span className={styles.foodEmoji} aria-hidden="true">{FOOD_ART[categoryIndex] || "🎂"}</span>
+        {item.imageUrl && !imageError
+          ? <img className={styles.foodImage} src={item.imageUrl} alt="" loading="lazy" onError={() => setImageError(true)} />
+          : <span className={styles.foodEmoji} aria-hidden="true">{FOOD_ART[categoryIndex] || "🎂"}</span>}
         <span className={styles.foodCategory}>{itemCategory(item)}</span>
       </button>
       <div className={styles.foodCardBody}>
@@ -505,6 +651,7 @@ function ProductCard({ item, line, artIndex, onDetail, onChange, onEnquire }) {
             <button className={styles.addButton} type="button" onClick={() => onChange(1)}>Add</button>
           )}
         </div>
+        {isAdmin && <button className={styles.adminMenuEdit} type="button" onClick={onEdit}>Edit price &amp; photo</button>}
       </div>
     </article>
   );

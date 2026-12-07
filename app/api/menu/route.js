@@ -13,7 +13,7 @@ export async function GET() {
 
   const { data, error } = await supabase
     .from("menu_items")
-    .select("id,name,category,subcategory,description,price_inr,quote_only,has_addons,position")
+    .select("id,name,category,subcategory,description,image_url,price_inr,quote_only,has_addons,position")
     .eq("active", true)
     .order("position");
 
@@ -37,6 +37,7 @@ export async function GET() {
       id: item.id,
       name: item.name,
       price: item.price_inr,
+      imageUrl: item.image_url,
       description: item.description,
       subcategory: item.subcategory,
       quoteOnly: item.quote_only
