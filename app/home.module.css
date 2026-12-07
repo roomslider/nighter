@@ -112,10 +112,15 @@
 .quantity button { width: 36px; height: 36px; font-size: 18px; }
 .quantity button:disabled { opacity: .5; cursor: not-allowed; }
 .noResults { padding: 28px 0; color: #a394aa; text-align: center; }
-.attribution { margin-top: 18px; margin-bottom: 28px; padding: 12px 16px; border-top: 1px solid #302b3b; color: #a394aa; font-size: 11px; text-align: center; }
+.attribution { margin-top: 28px; margin-bottom: 28px; padding: 22px 16px 12px; border-top: 1px solid #302b3b; color: #a394aa; font-size: 12px; text-align: left; }
 .attribution a { color: inherit; text-underline-offset: 2px; }
-.policyLinks { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 12px; }
-.policyLinks a { color: #ffad5c; }
+.footerContent { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 20px; }
+.footerBrand, .footerSupport, .policyLinks { display: grid; align-content: start; gap: 8px; }
+.footerLogo { width: max-content; color: #ffad5c !important; font-size: 20px; font-weight: 900; text-decoration: none; }
+.footerBrand p { max-width: 280px; margin: 0; line-height: 1.55; }
+.footerSupport strong, .policyLinks strong { color: #f3e9fa; }
+.footerSupport a, .policyLinks a { width: max-content; max-width: 100%; color: #ffad5c; overflow-wrap: anywhere; }
+.footerAttribution { margin: 20px 0 0; padding-top: 10px; border-top: 1px solid #302b3b; font-size: 11px; text-align: center; }
 
 .cartButton { position: fixed; z-index: 6; right: 12px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 12px; display: flex; align-items: center; justify-content: space-between; width: min(360px, calc(100vw - 24px)); margin: 0 auto; padding: 13px 20px; border-radius: 999px; background: linear-gradient(100deg, #ff8a1f, #9850ff); color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; box-shadow: 0 10px 32px #0009; }
 .overlay, .permissionOverlay { position: fixed; z-index: 11; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: #0009; }
@@ -219,6 +224,10 @@
   .home::before { animation: none; }
   .foodArt, .foodEmoji { transition: none; }
   .foodCard:hover .foodArt::after { animation: none; }
+}
+@media (max-width: 599px) {
+  .footerContent { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .footerBrand p { max-width: none; }
 }
 @media (min-width: 600px) and (max-width: 1023px) {
   .header, .menu, .hero, .attribution { width: min(100%, 960px); }

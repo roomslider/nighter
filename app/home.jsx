@@ -499,14 +499,29 @@ export default function NightersHome() {
       {menuEditorMessage && !editingMenuItem && <p className={styles.menuEditorStatus} role="status">{menuEditorMessage}</p>}
 
       <footer className={styles.attribution}>
-        © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>
-        <nav className={styles.policyLinks} aria-label="Policies and support">
-          <Link href="/terms">Terms</Link>
-          <Link href="/privacy">Privacy</Link>
-          <Link href="/refunds">Refunds</Link>
-          <Link href="/delivery">Delivery</Link>
-          <Link href="/contact">Contact</Link>
-        </nav>
+        <div className={styles.footerContent}>
+          <section className={styles.footerBrand}>
+            <Link href="/" className={styles.footerLogo}>Nighters</Link>
+            <p>Late-night food, cakes, and treats in Indore, delivered by Nighters riders.</p>
+          </section>
+          <section className={styles.footerSupport}>
+            <strong>Customer support</strong>
+            <a href="tel:+919131181848">9131181848</a>
+            <a href="mailto:hariomchoudhary0007@gmail.com">hariomchoudhary0007@gmail.com</a>
+            <span>Indore, Madhya Pradesh</span>
+          </section>
+          <nav className={styles.policyLinks} aria-label="Policies and support">
+            <strong>Policies</strong>
+            <Link href="/terms">Terms</Link>
+            <Link href="/privacy">Privacy</Link>
+            <Link href="/refunds">Refunds</Link>
+            <Link href="/delivery">Delivery</Link>
+            <Link href="/contact">Contact</Link>
+          </nav>
+        </div>
+        <p className={styles.footerAttribution}>
+          © Nighters · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>
+        </p>
       </footer>
 
       {itemCount > 0 && (
