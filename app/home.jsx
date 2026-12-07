@@ -37,6 +37,8 @@ export default function NightersHome() {
   const { cart, setQuantity } = useCart();
   const [search, setSearch] = useState("");
   const searchInputRef = useRef(null);
+  const [cartNotice, setCartNotice] = useState("");
+  const cartNoticeTimerRef = useRef(null);
   const [activeCategory, setActiveCategory] = useState(0);
   const [selectedItem, setSelectedItem] = useState(null);
   const [editingMenuItem, setEditingMenuItem] = useState(null);
@@ -74,6 +76,10 @@ export default function NightersHome() {
     return total + (item ? itemPrice(item, line) * line.quantity : 0);
   }, 0);
   const orderTotal = itemCount ? subtotal + DELIVERY_FEE : 0;
+
+  useEffect(() => () => {
+    if (cartNoticeTimerRef.current !== null) window.clearTimeout(cartNoticeTimerRef.current);
+  }, []);
   const filteredMenu = useMemo(() => {
     const query = search.trim().toLowerCase();
     return menu.map((category) => ({
@@ -295,6 +301,12 @@ export default function NightersHome() {
   function addOrChange(item, delta) {
     const line = cart[item.id];
     setQuantity(item.id, (line?.quantity || 0) + delta);
+    if (delta > 0) {
+      const count = itemCount + delta;
+      setCartNotice(`${item.name} added · ${count} item${count === 1 ? "" : "s"} in cart`);
+      if (cartNoticeTimerRef.current !== null) window.clearTimeout(cartNoticeTimerRef.current);
+      cartNoticeTimerRef.current = window.setTimeout(() => setCartNotice(""), 2800);
+    }
   }
 
   function focusMenuSearch() {
@@ -423,6 +435,12 @@ export default function NightersHome() {
           <span className={styles.chevron} aria-hidden="true">⌄</span>
         </button>
       </header>
+      {cartNotice && (
+        <div className={styles.cartNotice} role="status" aria-live="polite">
+          <span>{cartNotice}</span>
+          <Link href="/cart">View cart</Link>
+        </div>
+      )}
 
       <section className={styles.hero} aria-label="Late-night vibes">
         <span className={styles.kicker}>NIGHT SHIFT MOOD</span>
