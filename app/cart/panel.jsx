@@ -15,6 +15,7 @@ const MINIMUM_TOTAL = 150;
 const ADDON_PRICE = 19;
 const MAX_SUGGESTION_EXTRA = 50;
 const DEFAULT_CITY = "Indore";
+const POLICY_CONSENT_KEY = "nighters-policy-consent-v1";
 const ACTIVE_ORDER_STATUSES = [
   "pending_payment",
   "placed",
@@ -102,11 +103,33 @@ export default function CartPanel() {
   const [couponBusy, setCouponBusy] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [policyAccepted, setPolicyAccepted] = useState(false);
   const requestKey = useRef({ key: "", fingerprint: "" });
   const locationRequestStarted = useRef(false);
   const manuallySelectedPin = useRef(false);
   const addressPinRequired = useRef(false);
   const deliveryAddressTouched = useRef(false);
+
+  useEffect(() => {
+    try {
+      setPolicyAccepted(localStorage.getItem(POLICY_CONSENT_KEY) === "accepted");
+    } catch (storageError) {
+      console.warn("Could not load saved policy consent.", storageError);
+    }
+  }, []);
+
+  function updatePolicyConsent(accepted) {
+    setPolicyAccepted(accepted);
+    try {
+      if (accepted) {
+        localStorage.setItem(POLICY_CONSENT_KEY, "accepted");
+      } else {
+        localStorage.removeItem(POLICY_CONSENT_KEY);
+      }
+    } catch (storageError) {
+      console.warn("Could not save policy consent.", storageError);
+    }
+  }
 
   const itemsById = useMemo(
     () => new Map(menu.flatMap((category) => category.items).map((item) => [item.id, item])),
@@ -796,7 +819,12 @@ export default function CartPanel() {
                 </label>
               </div>
               <label className={checkoutStyles.policyConsent}>
-                <input type="checkbox" required />
+                <input
+                  type="checkbox"
+                  required
+                  checked={policyAccepted}
+                  onChange={(event) => updatePolicyConsent(event.target.checked)}
+                />
                 <span>
                   I agree to the <Link href="/terms">Terms</Link> and <Link href="/refunds">Refund Policy</Link>,
                   and have read the <Link href="/privacy">Privacy Policy</Link>.
