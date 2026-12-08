@@ -62,7 +62,6 @@ export default function StaffPanel({ role }) {
   const kitchenOrdersRef = useRef([]);
   const riderOffersRef = useRef([]);
   const notifiedIds = useRef(new Set());
-  const activeNotifications = useRef(new Map());
   const isKitchen = role === "kitchen";
   const expectedRole = isKitchen ? "kitchen" : "rider";
   const orderEndpoint = isKitchen ? "/api/kitchen/orders" : "/api/rider/orders";
@@ -391,29 +390,59 @@ export default function StaffPanel({ role }) {
   }, [shiftActive, isKitchen, offers.length]);
 
   useEffect(() => {
+    if (!("serviceWorker" in navigator)) return undefined;
+    const handleNotificationClose = (event) => {
+      if (event.data?.type === "staff-notification-closed" &&
+          typeof event.data.tag === "string") {
+        notifiedIds.current.delete(event.data.tag);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", handleNotificationClose);
+    return () => navigator.serviceWorker.removeEventListener("message", handleNotificationClose);
+  }, []);
+
+  useEffect(() => {
     if ((!shiftActive && (isKitchen || !offers.length)) ||
-        typeof Notification === "undefined" || Notification.permission !== "granted") return;
+        typeof Notification === "undefined" ||
+        !("serviceWorker" in navigator) ||
+        Notification.permission !== "granted") return undefined;
     const pending = isKitchen
       ? kitchenOrdersRef.current.map((order) => ({ id: order.id, title: "New kitchen order", body: `Order ${order.order_number}` }))
       : riderOffersRef.current.map((offer) => ({ id: offer.id, title: "New delivery offer", body: `Order ${offer.order.order_number}` }));
     const activeIds = new Set(pending.map((item) => item.id));
-    for (const item of pending) {
-      if (notifiedIds.current.has(item.id)) continue;
-      notifiedIds.current.add(item.id);
-      const notification = new Notification(item.title, { body: item.body, tag: item.id, requireInteraction: true });
-      activeNotifications.current.set(item.id, notification);
-      notification.onclose = () => {
-        activeNotifications.current.delete(item.id);
-        notifiedIds.current.delete(item.id);
-      };
-    }
-    for (const id of notifiedIds.current) {
-      if (!activeIds.has(id)) {
-        notifiedIds.current.delete(id);
-        activeNotifications.current.get(id)?.close();
-        activeNotifications.current.delete(id);
+    let active = true;
+    const syncNotifications = async () => {
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        if (!active) return;
+        for (const id of notifiedIds.current) {
+          if (activeIds.has(id)) continue;
+          notifiedIds.current.delete(id);
+          const notifications = await registration.getNotifications({ tag: id });
+          notifications.forEach((notification) => notification.close());
+        }
+        for (const item of pending) {
+          if (!active || notifiedIds.current.has(item.id)) continue;
+          notifiedIds.current.add(item.id);
+          try {
+            await registration.showNotification(item.title, {
+              body: item.body,
+              tag: item.id,
+              requireInteraction: true
+            });
+          } catch (error) {
+            notifiedIds.current.delete(item.id);
+            console.error("Could not display a staff notification:", error.message);
+            setMessage("Could not display a staff notification. Check browser notification permission.");
+          }
+        }
+      } catch (error) {
+        console.error("Could not access staff notifications:", error.message);
+        setMessage("Could not display staff notifications. Check browser notification permission.");
       }
-    }
+    };
+    syncNotifications();
+    return () => { active = false; };
   }, [shiftActive, orders, offers, isKitchen]);
 
   useEffect(() => {

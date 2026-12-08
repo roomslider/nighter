@@ -60,3 +60,13 @@ self.addEventListener("notificationclick", (event) => {
     return self.clients.openWindow(target);
   }));
 });
+
+self.addEventListener("notificationclose", (event) => {
+  const tag = event.notification.tag;
+  if (!tag) return;
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+    for (const client of clients) {
+      client.postMessage({ type: "staff-notification-closed", tag });
+    }
+  }));
+});
