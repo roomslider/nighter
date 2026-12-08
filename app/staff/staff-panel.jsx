@@ -699,13 +699,15 @@ export default function StaffPanel({ role }) {
                   >
                     Contact Admin
                   </a>
-                  {order.delivery_latitude !== null && order.delivery_longitude !== null && (
-                    <DeliveryMap
-                      mode="track"
-                      destination={{ latitude: order.delivery_latitude, longitude: order.delivery_longitude }}
-                      rider={order.rider_location && { latitude: order.rider_location.latitude, longitude: order.rider_location.longitude }}
-                    />
-                  )}
+                  {order.status === "out_for_delivery" &&
+                    Number.isFinite(order.delivery_latitude) &&
+                    Number.isFinite(order.delivery_longitude) && (
+                      <DeliveryMap
+                        mode="track"
+                        destination={{ latitude: order.delivery_latitude, longitude: order.delivery_longitude }}
+                        rider={order.rider_location && { latitude: order.rider_location.latitude, longitude: order.rider_location.longitude }}
+                      />
+                    )}
                   {order.status === "ready" && (
                     <button disabled={busy} onClick={() => updateRiderStatus(order, "picked_up")}>
                       {busy ? "Saving…" : "Confirm pickup"}
