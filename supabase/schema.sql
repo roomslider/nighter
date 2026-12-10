@@ -464,7 +464,7 @@ begin
 
     if v_rider_id is null then
       insert into public.rider_dispatch_queue(order_id, last_attempt_at, attempts, resolved_at)
-      values (p_order_id, now(), 1)
+      values (p_order_id, now(), 1, null)
       on conflict (order_id) do update
         set last_attempt_at = now(), attempts = public.rider_dispatch_queue.attempts + 1,
             resolved_at = null;
