@@ -218,7 +218,6 @@ export default function ProfilePanel() {
         <>
           <div className={`portal-row ${styles.accountBar}`}>
             <span>{profile.username ? `@${profile.username}` : "Signed in"}</span>
-            <button onClick={signOut}>Sign out</button>
           </div>
           <nav className={styles.orderLinks} aria-label="Order pages">
             <Link href="/current-order">Current order</Link>
@@ -393,6 +392,11 @@ export default function ProfilePanel() {
         </details>
       </section>
       {message && <p role="status" className={`portal-muted ${styles.profileMessage}`}>{message}</p>}
+      {session && (
+        <div className={styles.signOutArea}>
+          <button className={styles.signOutButton} type="button" onClick={signOut}>Sign out</button>
+        </div>
+      )}
     </main>
   );
 }

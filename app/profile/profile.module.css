@@ -46,6 +46,29 @@
   margin: 0 0 14px;
 }
 
+.signOutArea {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+  padding-bottom: 14px;
+}
+
+.signOutButton {
+  min-height: 38px !important;
+  padding: 7px 13px !important;
+  border: 1px solid var(--customer-border) !important;
+  border-radius: 10px !important;
+  background: transparent !important;
+  color: var(--customer-muted) !important;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.signOutButton:hover {
+  border-color: var(--customer-error) !important;
+  color: var(--customer-error) !important;
+}
+
 .orderLinks {
   display: flex;
   flex-wrap: wrap;
