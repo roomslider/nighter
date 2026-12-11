@@ -21,6 +21,8 @@ export default function CurrentOrderTracking({
 }) {
   const [mapCollapsed, setMapCollapsed] = useState(false);
   const [sheetTouchStartY, setSheetTouchStartY] = useState(null);
+  const [sheetDragOffset, setSheetDragOffset] = useState(0);
+  const [sheetDragging, setSheetDragging] = useState(false);
   const loading = !authReady || (session && !ordersReady);
   const canTrack = order && session && !["pending_payment", "rejected", "cancelled"].includes(order.status);
 
@@ -42,18 +44,40 @@ export default function CurrentOrderTracking({
       </header>
 
       <section
-        className={`${styles.bottomSheet} ${mapCollapsed ? styles.sheetRaised : ""}`}
-        onScroll={(event) => setMapCollapsed(event.currentTarget.scrollTop > 12)}
+        className={`${styles.bottomSheet} ${mapCollapsed ? styles.sheetRaised : ""} ${sheetDragging ? styles.sheetDragging : ""}`}
+        style={{ transform: `translateY(${sheetDragOffset}px)` }}
+        onScroll={(event) => {
+          if (event.currentTarget.scrollTop > 12 && !mapCollapsed) setMapCollapsed(true);
+        }}
         onTouchStart={(event) => setSheetTouchStartY(event.touches[0]?.clientY ?? null)}
+        onTouchMove={(event) => {
+          if (sheetTouchStartY === null) return;
+          const currentY = event.touches[0]?.clientY;
+          if (!Number.isFinite(currentY)) return;
+          const offset = currentY - sheetTouchStartY;
+          if ((!mapCollapsed && offset < 0) || (mapCollapsed && offset > 0)) {
+            setSheetDragging(true);
+            setSheetDragOffset(Math.max(-180, Math.min(180, offset)));
+          }
+        }}
         onTouchEnd={(event) => {
           if (sheetTouchStartY === null) return;
           const endY = event.changedTouches[0]?.clientY;
-          if (!Number.isFinite(endY)) return;
-          if (sheetTouchStartY - endY > 32) setMapCollapsed(true);
-          if (endY - sheetTouchStartY > 32) setMapCollapsed(false);
+          const offset = Number.isFinite(endY) ? endY - sheetTouchStartY : sheetDragOffset;
+          setSheetTouchStartY(null);
+          setSheetDragging(false);
+          setSheetDragOffset(0);
+          if (!mapCollapsed && offset < -32) setMapCollapsed(true);
+          if (mapCollapsed && offset > 32) {
+            setMapCollapsed(false);
+            event.currentTarget.scrollTo?.({ top: 0, behavior: "smooth" });
+          }
         }}
       >
-        <span className={styles.sheetHandle} aria-hidden="true" />
+        <div className={styles.sheetGrip} aria-label="Swipe sheet">
+          <span className={styles.sheetHandle} aria-hidden="true" />
+          <span>{mapCollapsed ? "Swipe down" : "Swipe up for details"}</span>
+        </div>
         {canTrack && (
           <DeliveryTracker
             orderId={order.id}
