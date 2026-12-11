@@ -45,7 +45,7 @@ export default function CurrentOrderTracking({
 
       <section
         className={`${styles.bottomSheet} ${mapCollapsed ? styles.sheetRaised : ""} ${sheetDragging ? styles.sheetDragging : ""}`}
-        style={{ transform: `translateY(${sheetDragOffset}px)` }}
+        style={sheetDragging ? { transform: `translateY(${sheetDragOffset}px)` } : undefined}
         onScroll={(event) => {
           if (event.currentTarget.scrollTop > 12 && !mapCollapsed) setMapCollapsed(true);
         }}

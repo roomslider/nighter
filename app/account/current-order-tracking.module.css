@@ -90,6 +90,7 @@
 
 .page {
   position: relative;
+  z-index: 0;
   width: 100%;
   max-width: none;
   height: 100svh;
@@ -171,7 +172,7 @@
 
 .bottomSheet {
   position: absolute;
-  z-index: 2;
+  z-index: 10;
   top: 58svh;
   right: 0;
   bottom: 0;
