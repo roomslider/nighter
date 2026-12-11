@@ -113,6 +113,11 @@ export default function CartPanel({ onCheckout }) {
               <section className={styles.lines} aria-label="Cart items">
                 {lines.map(({ line, item }) => item ? (
                   <article className={styles.line} key={line.id}>
+                    <div className={styles.lineImage} aria-hidden="true">
+                      {item.imageUrl
+                        ? <img src={item.imageUrl} alt="" loading="lazy" />
+                        : <span>🍽️</span>}
+                    </div>
                     <div className={styles.lineInfo}>
                       <strong>{item.name}</strong>
                       {(item.description || line.cheese || line.paneer) && (

@@ -15,7 +15,10 @@
 .currentOrderError a { color: #ffad5c; }
 .empty { padding: 28px 14px; border: 1px solid #302b3b; border-radius: 14px; background: #18161f; color: #a394aa; text-align: center; }
 .lines { display: grid; gap: 9px; }
-.line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid #302b3b; border-radius: 13px; background: #18161f; }
+.line { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px; border: 1px solid #302b3b; border-radius: 13px; background: #18161f; }
+.lineImage { width: 64px; height: 64px; overflow: hidden; border: 1px solid #302b3b; border-radius: 11px; background: #211e28; }
+.lineImage img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.lineImage span { display: grid; width: 100%; height: 100%; place-items: center; font-size: 28px; }
 .lineInfo { display: grid; gap: 4px; min-width: 0; }
 .lineInfo strong { font-size: 14px; }
 .lineInfo small { color: #a394aa; font-size: 11px; }

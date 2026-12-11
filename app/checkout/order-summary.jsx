@@ -25,6 +25,11 @@ export default function OrderSummary({
       <section className={styles.orderItems} aria-label="Order items">
         {lines.map(({ line, item }) => (
           <article className={styles.orderItem} key={line.id}>
+            <div className={styles.orderItemImage} aria-hidden="true">
+              {item?.imageUrl
+                ? <img src={item.imageUrl} alt="" loading="lazy" />
+                : <span>🍽️</span>}
+            </div>
             <div className={styles.orderItemInfo}>
               <strong>{item?.name || "Item no longer available"}</strong>
               {(line.cheese || line.paneer) && (
