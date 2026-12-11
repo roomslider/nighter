@@ -112,7 +112,6 @@
   transition: height .32s ease;
 }
 
-.mapPlaceholderCollapsed { height: 23svh; }
 .mapPlaceholder::before,
 .mapPlaceholder::after {
   position: absolute;

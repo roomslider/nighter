@@ -55,18 +55,6 @@
   border: 0;
   border-radius: 0 0 24px 24px;
   background: #101a21;
-  transition: height .32s ease, border-radius .32s ease;
-}
-
-.immersive .mapFrame.mapCollapsed {
-  top: max(68px, calc(env(safe-area-inset-top, 0px) + 58px));
-  right: 12px;
-  left: auto;
-  width: min(42vw, 210px);
-  height: 118px;
-  border: 1px solid #ffffff28;
-  border-radius: 14px;
-  box-shadow: 0 12px 28px rgb(0 0 0 / 32%);
 }
 
 .immersive .status {
@@ -85,43 +73,6 @@
 }
 
 .immersive.compact .status { display: none; }
-
-.etaCard {
-  position: relative;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px 12px;
-  margin: 0 0 14px;
-  padding: 14px 15px;
-  border: 1px solid var(--customer-border);
-  border-radius: 16px;
-  background: linear-gradient(110deg, #1a2a32, #14212a);
-}
-
-.etaEyebrow { color: var(--customer-muted); font-size: 10px; font-weight: 850; letter-spacing: .1em; }
-.etaValue { grid-column: 2; grid-row: 1 / span 2; color: var(--customer-accent-strong); font-size: 25px; line-height: 1; white-space: nowrap; }
-.etaCard small { grid-column: 1; color: var(--customer-muted); font-size: 11px; }
-.etaCollapsed {
-  position: fixed;
-  z-index: 4;
-  top: max(68px, calc(env(safe-area-inset-top, 0px) + 58px));
-  left: 12px;
-  width: calc(58vw - 18px);
-  min-height: 118px;
-  margin: 0;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: center;
-  gap: 6px;
-  border-radius: 14px;
-}
-.etaCollapsed .etaValue {
-  grid-column: 1;
-  grid-row: auto;
-  font-size: 28px;
-}
-.etaCollapsed small { grid-column: 1; }
 
 .riderCard {
   position: relative;

@@ -80,7 +80,7 @@ export default function DeliveryTracker({
           <p><strong>Status: {statusLabel}</strong> · Estimated {estimate}</p>
         </div>
       )}
-      <div className={`${styles.mapFrame} ${immersive && mapCollapsed ? styles.mapCollapsed : ""}`} id={`delivery-map-${orderId}`}>
+      <div className={styles.mapFrame} id={`delivery-map-${orderId}`}>
         <DeliveryMap
           mode="track"
           tracking={compact}
@@ -91,13 +91,6 @@ export default function DeliveryTracker({
           onDuration={setRoadSeconds}
         />
       </div>
-      {immersive && mapCollapsed && (
-        <div className={`${styles.etaCard} ${mapCollapsed ? styles.etaCollapsed : ""}`} role="status" aria-live="polite">
-          <span className={styles.etaEyebrow}>ESTIMATED DELIVERY</span>
-          <strong className={styles.etaValue}>{estimate}</strong>
-          <small>{riderOnRoute ? "Based on the rider’s live route" : "Time updates as your order moves"}</small>
-        </div>
-      )}
       {immersive && tracking.riderDetails && (
         <div className={styles.riderCard}>
           <span className={styles.riderAvatar} aria-hidden="true">R</span>

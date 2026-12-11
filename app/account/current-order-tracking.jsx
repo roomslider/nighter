@@ -29,7 +29,7 @@ export default function CurrentOrderTracking({
   return (
     <main className={`portal customerTheme customerTrackingPage ${styles.page}`}>
       {!canTrack && (
-        <div className={`${styles.mapPlaceholder} ${mapCollapsed ? styles.mapPlaceholderCollapsed : ""}`} aria-hidden="true">
+        <div className={styles.mapPlaceholder} aria-hidden="true">
           <span>Live delivery map</span>
         </div>
       )}
