@@ -17,6 +17,7 @@ export default function DeliveryMap({
   rider,
   kitchen,
   onPick,
+  onDistance: onDistanceChange,
   onDuration,
   tracking = false,
   showFullscreen = true
@@ -24,6 +25,10 @@ export default function DeliveryMap({
   const [distance, setDistance] = useState(null);
   const [duration, setDuration] = useState(null);
   const [routeStatus, setRouteStatus] = useState("");
+  const updateDistance = useCallback((value) => {
+    setDistance(value);
+    onDistanceChange?.(value);
+  }, [onDistanceChange]);
   const updateDuration = useCallback((value) => {
     setDuration(value);
     onDuration?.(value);
@@ -39,7 +44,7 @@ export default function DeliveryMap({
         rider={rider}
         kitchen={kitchen}
         onPick={onPick}
-        onDistance={setDistance}
+        onDistance={updateDistance}
         onDuration={updateDuration}
         onRouteStatus={setRouteStatus}
         showFullscreen={showFullscreen}

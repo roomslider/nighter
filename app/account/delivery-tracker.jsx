@@ -17,8 +17,10 @@ export default function DeliveryTracker({
   accessToken,
   compact = false,
   immersive = false,
-  mapCollapsed = false,
-  orderCreatedAt
+  orderCreatedAt,
+  showRiderCard = true,
+  onTracking,
+  onDistance
 }) {
   const [tracking, setTracking] = useState(null);
   const [message, setMessage] = useState("Loading live delivery location…");
@@ -38,6 +40,7 @@ export default function DeliveryTracker({
         if (!response.ok) throw new Error(body.error || "Could not load delivery tracking.");
         if (!active) return;
         setTracking(body);
+        onTracking?.(body);
         setMessage(body.rider ? "Live delivery location is available." : "Live delivery tracking will appear once the rider is on the way.");
       } catch (error) {
         if (active) setMessage(error.message);
@@ -49,7 +52,7 @@ export default function DeliveryTracker({
       active = false;
       window.clearInterval(interval);
     };
-  }, [orderId, accessToken]);
+  }, [orderId, accessToken, onTracking]);
 
   useEffect(() => {
     if (!immersive) return undefined;
@@ -57,9 +60,15 @@ export default function DeliveryTracker({
     return () => window.clearInterval(timer);
   }, [immersive]);
 
-  if (!tracking) return <p className="portal-muted" role="status">{message}</p>;
+  if (!tracking) {
+    return immersive
+      ? <div className={styles.immersiveMapLoading} role="status">{message}</div>
+      : <p className="portal-muted" role="status">{message}</p>;
+  }
   if (!tracking.destination) {
-    return <p className="portal-muted" role="status">Delivery map is not available for this order yet.</p>;
+    return immersive
+      ? <div className={styles.immersiveMapLoading} role="status">Delivery map is not available yet.</div>
+      : <p className="portal-muted" role="status">Delivery map is not available for this order yet.</p>;
   }
 
   const orderStart = orderCreatedAt ? Date.parse(orderCreatedAt) : firstSeenAt;
@@ -88,31 +97,12 @@ export default function DeliveryTracker({
           destination={tracking.destination}
           rider={tracking.rider && { latitude: tracking.rider.latitude, longitude: tracking.rider.longitude }}
           kitchen={tracking.kitchen}
+          onDistance={onDistance}
           onDuration={setRoadSeconds}
         />
       </div>
-      {immersive && tracking.riderDetails && (
-        <div className={styles.riderCard}>
-          <span className={styles.riderAvatar} aria-hidden="true">R</span>
-          <div className={styles.riderIdentity}>
-            <small>Your delivery rider</small>
-            <strong>{tracking.riderDetails.name}</strong>
-          </div>
-          {tracking.riderDetails.phone ? (
-            <a
-              className={styles.riderCall}
-              href={riderPhoneHref(tracking.riderDetails.phone)}
-              aria-label={`Call ${tracking.riderDetails.name}`}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M7.1 3.5 10 8.1 7.8 10c1.1 2.2 2.9 4 5.1 5.1l1.9-2.2 4.7 2.9-.5 4.7c-7.9.8-15.8-7.1-15-15l3.1-.5Z" />
-              </svg>
-              Call
-            </a>
-          ) : (
-            <span className={styles.riderCallDisabled}>Calling soon</span>
-          )}
-        </div>
+      {immersive && showRiderCard && tracking.riderDetails && (
+        <DeliveryRiderCard riderDetails={tracking.riderDetails} />
       )}
       {compact && !immersive && (
         <div className={styles.status}>
@@ -121,5 +111,31 @@ export default function DeliveryTracker({
         </div>
       )}
     </section>
+  );
+}
+
+export function DeliveryRiderCard({ riderDetails }) {
+  return (
+    <div className={styles.riderCard}>
+      <span className={styles.riderAvatar} aria-hidden="true">R</span>
+      <div className={styles.riderIdentity}>
+        <small>Your delivery rider</small>
+        <strong>{riderDetails.name}</strong>
+      </div>
+      {riderDetails.phone ? (
+        <a
+          className={styles.riderCall}
+          href={riderPhoneHref(riderDetails.phone)}
+          aria-label={`Call ${riderDetails.name}`}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7.1 3.5 10 8.1 7.8 10c1.1 2.2 2.9 4 5.1 5.1l1.9-2.2 4.7 2.9-.5 4.7c-7.9.8-15.8-7.1-15-15l3.1-.5Z" />
+          </svg>
+          Call
+        </a>
+      ) : (
+        <span className={styles.riderCallDisabled}>Calling soon</span>
+      )}
+    </div>
   );
 }

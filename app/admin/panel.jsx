@@ -16,6 +16,11 @@ const NEXT_ORDER_STATUSES = {
 };
 const INDIA_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
 
+function mergeOrderPages(latest, existing = []) {
+  const latestIds = new Set(latest.map((order) => order.id));
+  return [...latest, ...existing.filter((order) => !latestIds.has(order.id))];
+}
+
 function pushKeyFromBase64(value) {
   const padded = `${value}${"=".repeat((4 - value.length % 4) % 4)}`;
   const bytes = window.atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
@@ -76,6 +81,9 @@ export default function AdminPanel() {
   const [session, setSession] = useState(null);
   const [email, setEmail] = useState("");
   const [orders, setOrders] = useState([]);
+  const [historyOrders, setHistoryOrders] = useState([]);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [menu, setMenu] = useState([]);
   const [coupons, setCoupons] = useState([]);
   const [minimumOrderTotalInr, setMinimumOrderTotalInr] = useState("99");
@@ -139,7 +147,8 @@ export default function AdminPanel() {
   async function loadAdminData() {
     if (session?.user.app_metadata?.role !== "admin") return;
     const results = await Promise.allSettled([
-      api("/api/admin/orders"),
+      api("/api/admin/orders?status=active"),
+      api("/api/admin/orders?status=history"),
       api("/api/admin/menu"),
       api("/api/admin/staff"),
       api("/api/admin/customers"),
@@ -148,11 +157,14 @@ export default function AdminPanel() {
       api("/api/admin/analytics")
     ]);
     const errors = [];
-    const [orderResult, menuResult, staffResult, customerResult, couponResult, settingsResult, analyticsResult] = results;
+    const [orderResult, historyResult, menuResult, staffResult, customerResult, couponResult, settingsResult, analyticsResult] = results;
     if (orderResult.status === "fulfilled") {
-      const orderData = orderResult.value;
-      setOrders(orderData.orders);
+      setOrders(orderResult.value.orders);
     } else errors.push(`Orders: ${orderResult.reason.message}`);
+    if (historyResult.status === "fulfilled") {
+      setHistoryOrders((current) => mergeOrderPages(historyResult.value.orders, current));
+      setHistoryHasMore(historyResult.value.hasMore);
+    } else errors.push(`Order history: ${historyResult.reason.message}`);
     if (menuResult.status === "fulfilled") {
       const menuData = menuResult.value;
       setMenu(menuData.items);
@@ -195,15 +207,36 @@ export default function AdminPanel() {
     }
   }
 
+  async function loadOlderHistory() {
+    if (historyLoading || !historyHasMore) return;
+    setHistoryLoading(true);
+    try {
+      const result = await api(`/api/admin/orders?status=history&offset=${historyOrders.length}`);
+      setHistoryOrders((current) => mergeOrderPages(current, result.orders));
+      setHistoryHasMore(result.hasMore);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
   useEffect(() => {
     if (session?.user.app_metadata?.role !== "admin") return;
     const refreshOrders = async () => {
-      try {
-        const orderData = await api("/api/admin/orders");
-        setOrders(orderData.orders);
-      } catch (error) {
-        setMessage(error.message);
+      const results = await Promise.allSettled([
+        api("/api/admin/orders?status=active"),
+        api("/api/admin/orders?status=history")
+      ]);
+      const errors = [];
+      if (results[0].status === "fulfilled") setOrders(results[0].value.orders);
+      else errors.push(`Orders: ${results[0].reason.message}`);
+      if (results[1].status === "fulfilled") {
+        setHistoryOrders((current) => mergeOrderPages(results[1].value.orders, current));
+        setHistoryHasMore(results[1].value.hasMore);
       }
+      else errors.push(`Order history: ${results[1].reason.message}`);
+      if (errors.length) setMessage(errors.join(" "));
     };
     const interval = window.setInterval(refreshOrders, 8000);
     return () => window.clearInterval(interval);
@@ -310,23 +343,23 @@ export default function AdminPanel() {
     } catch (error) {
       setMessage(error.message);
     }
+  }
 
-    async function saveMinimumOrder(event) {
-      event.preventDefault();
-      const minimum = Number(minimumOrderTotalInr);
-      if (!Number.isInteger(minimum) || minimum < 0) {
-        setMessage("Enter a valid minimum order amount.");
-        return;
-      }
-      try {
-        await api("/api/admin/settings", {
-          method: "PATCH",
-          body: JSON.stringify({ minimumOrderTotalInr: minimum })
-        });
-        setMessage(`Minimum order updated to ₹${minimum}.`);
-      } catch (error) {
-        setMessage(error.message);
-      }
+  async function saveMinimumOrder(event) {
+    event.preventDefault();
+    const minimum = Number(minimumOrderTotalInr);
+    if (!Number.isInteger(minimum) || minimum < 0) {
+      setMessage("Enter a valid minimum order amount.");
+      return;
+    }
+    try {
+      await api("/api/admin/settings", {
+        method: "PATCH",
+        body: JSON.stringify({ minimumOrderTotalInr: minimum })
+      });
+      setMessage(`Minimum order updated to ₹${minimum}.`);
+    } catch (error) {
+      setMessage(error.message);
     }
   }
 
@@ -411,13 +444,22 @@ export default function AdminPanel() {
     }
   }
 
+  function mergeChangedOrder(updatedOrder) {
+    setOrders((current) => current.map((order) =>
+      order.id === updatedOrder.id ? { ...order, ...updatedOrder } : order
+    ));
+    setHistoryOrders((current) => current.map((order) =>
+      order.id === updatedOrder.id ? { ...order, ...updatedOrder } : order
+    ));
+  }
+
   async function updateRefund(order, action) {
     const value = window.prompt(action === "processed"
       ? "Enter the payment provider's refund reference:"
       : "Why did the refund fail?");
     if (!value?.trim()) return;
     try {
-      await api("/api/admin/orders", {
+      const result = await api("/api/admin/orders", {
         method: "PATCH",
         body: JSON.stringify({
           orderId: order.id,
@@ -425,6 +467,7 @@ export default function AdminPanel() {
           ...(action === "processed" ? { reference: value.trim() } : { note: value.trim() })
         })
       });
+      mergeChangedOrder(result.order);
       await loadAdminData();
       setMessage(action === "processed" ? "Refund marked as issued." : "Refund marked as failed.");
     } catch (error) {
@@ -434,10 +477,11 @@ export default function AdminPanel() {
 
   async function updateSettlement(order, action) {
     try {
-      await api("/api/admin/orders", {
+      const result = await api("/api/admin/orders", {
         method: "PATCH",
         body: JSON.stringify({ orderId: order.id, settlementAction: action })
       });
+      mergeChangedOrder(result.order);
       await loadAdminData();
       setMessage(action === "cash_received"
         ? "COD cash receipt recorded."
@@ -450,10 +494,11 @@ export default function AdminPanel() {
   async function updateRiderPayout(order) {
     if (!window.confirm(`Confirm you paid ₹${order.rider_earning_inr ?? 29} to the rider for this order?`)) return;
     try {
-      await api("/api/admin/orders", {
+      const result = await api("/api/admin/orders", {
         method: "PATCH",
         body: JSON.stringify({ orderId: order.id, riderPayoutAction: "mark_paid" })
       });
+      mergeChangedOrder(result.order);
       await loadAdminData();
       setMessage(`₹${order.rider_earning_inr ?? 29} rider payout recorded.`);
     } catch (error) {
@@ -511,18 +556,17 @@ export default function AdminPanel() {
   }
 
   const isAdmin = session?.user.app_metadata?.role === "admin";
+  const allOrders = [...orders, ...historyOrders];
   const todayInIndia = INDIA_DATE.format(new Date());
-  const todayOrders = orders.filter((order) =>
+  const todayOrders = allOrders.filter((order) =>
     INDIA_DATE.format(new Date(order.created_at)) === todayInIndia
   );
   const todaySales = todayOrders
     .filter((order) => order.status === "delivered")
     .reduce((sum, order) => sum + order.total_inr, 0);
-  const pendingOrderCount = orders.filter((order) =>
-    !["delivered", "rejected", "cancelled"].includes(order.status)
-  ).length;
+  const pendingOrderCount = orders.length;
   const onlineRiderCount = staff.filter((member) => member.role === "rider" && member.online).length;
-  const codPendingTotal = orders
+  const codPendingTotal = allOrders
     .filter((order) => order.payment_method === "cod" &&
       !["rejected", "cancelled"].includes(order.status) &&
       order.cod_cash_status !== "received_by_admin")
@@ -533,8 +577,126 @@ export default function AdminPanel() {
     groups.get(category).push(item);
     return groups;
   }, new Map()));
+
+  function renderOrderCard(order, isHistory = false) {
+    return (
+      <article
+        className={`portal-card admin-order-card ${isHistory ? "admin-order-history-card" : ""}`}
+        key={order.id}
+      >
+        <div className="admin-order-heading">
+          <div>
+            <div className="admin-order-title">
+              <strong>{order.order_number}</strong>
+              <span className={`admin-order-status admin-order-status-${order.status}`}>
+                {order.status.replaceAll("_", " ")}
+              </span>
+            </div>
+            <p className="portal-muted">{order.customer_name} · {order.customer_phone}</p>
+            {isHistory && (
+              <p className="portal-muted">
+                Placed {new Date(order.created_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
+              </p>
+            )}
+          </div>
+          <strong className="admin-order-total">₹{order.total_inr}</strong>
+        </div>
+        {order.status === "placed" && Date.now() - new Date(order.created_at).getTime() >= 60000 &&
+          <p className="portal-error">Kitchen has not acknowledged this order for over 60 seconds.</p>}
+        {["accepted", "preparing", "ready"].includes(order.status) && !order.assigned_rider_id &&
+          <p className="portal-error">No rider has accepted yet. Offers retry automatically and admins are alerted after a timeout or when no rider is available.</p>}
+        <p>{order.delivery_address}</p>
+        <p className="portal-muted">{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</p>
+        {order.coupon_code && <p className="portal-success">Coupon {order.coupon_code} · discount ₹{order.discount_inr}</p>}
+        {order.rejection_reason && <p className="portal-error">Rejection: {order.rejection_reason}</p>}
+        {order.refund_status === "pending" && (
+          <>
+            <p className="portal-error">Refund pending — issue it through the payment provider, then record the outcome.</p>
+            <div className="admin-order-actions">
+              <button disabled={busy} onClick={() => updateRefund(order, "processed")}>Mark refund issued</button>
+              <button className="admin-button-secondary" disabled={busy} onClick={() => updateRefund(order, "failed")}>Mark refund failed</button>
+            </div>
+          </>
+        )}
+        {order.refund_status === "processed" &&
+          <p className="portal-success">Refund issued · reference {order.refund_reference}</p>}
+        {order.refund_status === "failed" &&
+          <p className="portal-error">Refund failed: {order.refund_note}</p>}
+        {order.payment_method === "cod" && (
+          <>
+            <p>COD cash handover: {order.cod_cash_status === "received_by_admin"
+              ? `Received by admin${order.cod_cash_received_at ? ` · ${new Date(order.cod_cash_received_at).toLocaleString()}` : ""}`
+              : order.cod_cash_status === "pending_rider" ? "Pending from rider" : "Not recorded (legacy order)"}</p>
+            {order.status === "delivered" && order.cod_cash_status !== "received_by_admin" &&
+              order.cod_cash_status !== "not_applicable" && (
+                <button disabled={busy} onClick={() => updateSettlement(order, "cash_received")}>
+                  Confirm cash received from rider
+                </button>
+              )}
+          </>
+        )}
+        {order.payment_method === "razorpay" && <p>Payment: {order.payment_status}</p>}
+        {order.status === "delivered" && order.assigned_rider_id && (
+          <>
+            <p>Rider earning: ₹{order.rider_earning_inr ?? 29} · payout {order.rider_payout_status || "pending"}</p>
+            {order.rider_payout_status !== "paid" && (
+              <button disabled={busy} onClick={() => updateRiderPayout(order)}>
+                Record ₹{order.rider_earning_inr ?? 29} paid to rider
+              </button>
+            )}
+          </>
+        )}
+        <p>Kitchen settlement: {order.kitchen_settlement_status === "settled"
+          ? `Settled${order.kitchen_settled_at ? ` · ${new Date(order.kitchen_settled_at).toLocaleString()}` : ""}`
+          : order.kitchen_settlement_status === "pending" ? "Pending" : "Not recorded (legacy order)"}</p>
+        {order.status === "delivered" &&
+          order.kitchen_settlement_status !== "settled" &&
+          ((order.payment_method === "cod" && order.cod_cash_status === "received_by_admin") ||
+            (order.payment_method === "razorpay" && order.payment_status === "paid")) && (
+          <button disabled={busy} onClick={() => updateSettlement(order, "kitchen_settled")}>
+            Mark settled to kitchen
+          </button>
+        )}
+        {!isHistory && (
+          <>
+            <label className="admin-order-status-control">
+              Update order status
+              <select
+                aria-label={`Update status for ${order.order_number}`}
+                value={order.status}
+                disabled={!NEXT_ORDER_STATUSES[order.status]?.length || busy}
+                onChange={(event) => updateStatus(order, event.target.value)}
+              >
+                {[order.status, ...(NEXT_ORDER_STATUSES[order.status] || [])].map((status) => (
+                  <option key={status} value={status}>{status.replaceAll("_", " ")}</option>
+                ))}
+              </select>
+            </label>
+            <label className="admin-rider-assignment">Rider assignment
+              <select
+                aria-label={`Rider assignment for ${order.order_number}`}
+                value={order.rider_assignment_mode === "manual"
+                  ? order.assigned_rider_id || order.pending_rider_id || "auto"
+                  : "auto"}
+                disabled={!["accepted", "preparing", "ready"].includes(order.status) || busy}
+                onChange={(event) => assignRider(order, event.target.value === "auto" ? "" : event.target.value)}
+              >
+                <option value="auto">Auto-assign · nearest available</option>
+                {staff.filter((member) => member.role === "rider").map((rider) => (
+                  <option key={rider.id} value={rider.id}>{rider.email} — {rider.online ? "online" : "offline"}</option>
+                ))}
+              </select>
+              {order.assigned_rider_id && order.rider_assignment_mode === "auto" &&
+                <small className="portal-muted">Auto-accepted by rider {staff.find((member) => member.id === order.assigned_rider_id)?.email || ""}</small>}
+            </label>
+          </>
+        )}
+      </article>
+    );
+  }
+
   return (
-    <main className="portal">
+    <main className="portal admin-panel">
       <a href="/">← Back to Nighters</a>
       <h1>Nighters admin</h1>
       {!session ? (
@@ -564,6 +726,7 @@ export default function AdminPanel() {
           </section>
           <nav className="admin-nav" aria-label="Admin sections">
             <a href="#admin-orders">Orders</a>
+            <a href="#admin-order-history">Order history</a>
             <a href="#admin-customers">Customers</a>
             <a href="#admin-menu">Menu &amp; prices</a>
             <a href="#admin-analytics">Analytics</a>
@@ -623,95 +786,31 @@ export default function AdminPanel() {
           </details>
           <details className="admin-section" id="admin-orders" open>
             <summary className="admin-section-summary">
-              <span><strong>Orders</strong><small>Manage orders, payments, and automatic or manual rider dispatch</small></span>
-              <span className="admin-section-count">{orders.length} recent · {pendingOrderCount} active</span>
+              <span><strong>Active orders</strong><small>Orders that still need fulfillment or admin action</small></span>
+              <span className="admin-section-count">{pendingOrderCount} active</span>
             </summary>
             <section className="portal-list admin-section-content">
-            {orders.map((order) => (
-              <article className="portal-card" key={order.id}>
-                <div className="portal-row">
-                  <div><strong>{order.order_number}</strong><p className="portal-muted">{order.customer_name} · {order.customer_phone}</p></div>
-                  <strong>₹{order.total_inr}</strong>
-                </div>
-                {order.status === "placed" && Date.now() - new Date(order.created_at).getTime() >= 60000 &&
-                  <p className="portal-error">Kitchen has not acknowledged this order for over 60 seconds.</p>}
-                {["accepted", "preparing", "ready"].includes(order.status) && !order.assigned_rider_id &&
-                  <p className="portal-error">No rider has accepted yet. Offers retry automatically and admins are alerted after a timeout or when no rider is available.</p>}
-                <p>{order.delivery_address}</p>
-                <p className="portal-muted">{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</p>
-                {order.coupon_code && <p className="portal-success">Coupon {order.coupon_code} · discount ₹{order.discount_inr}</p>}
-                {order.rejection_reason && <p className="portal-error">Rejection: {order.rejection_reason}</p>}
-                {order.refund_status === "pending" && (
-                  <>
-                    <p className="portal-error">Refund pending — issue it through the payment provider, then record the outcome.</p>
-                    <div className="portal-form">
-                      <button disabled={busy} onClick={() => updateRefund(order, "processed")}>Mark refund issued</button>
-                      <button disabled={busy} onClick={() => updateRefund(order, "failed")}>Mark refund failed</button>
-                    </div>
-                  </>
-                )}
-                {order.refund_status === "processed" &&
-                  <p className="portal-success">Refund issued · reference {order.refund_reference}</p>}
-                {order.refund_status === "failed" &&
-                  <p className="portal-error">Refund failed: {order.refund_note}</p>}
-                {order.payment_method === "cod" && (
-                  <>
-                    <p>COD cash handover: {order.cod_cash_status === "received_by_admin"
-                      ? `Received by admin${order.cod_cash_received_at ? ` · ${new Date(order.cod_cash_received_at).toLocaleString()}` : ""}`
-                      : order.cod_cash_status === "pending_rider" ? "Pending from rider" : "Not recorded (legacy order)"}</p>
-                    {order.status === "delivered" && order.cod_cash_status !== "received_by_admin" &&
-                      order.cod_cash_status !== "not_applicable" && (
-                        <button disabled={busy} onClick={() => updateSettlement(order, "cash_received")}>
-                          Confirm cash received from rider
-                        </button>
-                      )}
-                  </>
-                )}
-                {order.payment_method === "razorpay" && <p>Payment: {order.payment_status}</p>}
-                {order.status === "delivered" && order.assigned_rider_id && (
-                  <>
-                    <p>Rider earning: ₹{order.rider_earning_inr ?? 29} · payout {order.rider_payout_status || "pending"}</p>
-                    {order.rider_payout_status !== "paid" && (
-                      <button disabled={busy} onClick={() => updateRiderPayout(order)}>
-                        Record ₹{order.rider_earning_inr ?? 29} paid to rider
-                      </button>
-                    )}
-                  </>
-                )}
-                <p>Kitchen settlement: {order.kitchen_settlement_status === "settled"
-                  ? `Settled${order.kitchen_settled_at ? ` · ${new Date(order.kitchen_settled_at).toLocaleString()}` : ""}`
-                  : order.kitchen_settlement_status === "pending" ? "Pending" : "Not recorded (legacy order)"}</p>
-                {order.status === "delivered" &&
-                  order.kitchen_settlement_status !== "settled" &&
-                  ((order.payment_method === "cod" && order.cod_cash_status === "received_by_admin") ||
-                    (order.payment_method === "razorpay" && order.payment_status === "paid")) && (
-                  <button disabled={busy} onClick={() => updateSettlement(order, "kitchen_settled")}>
-                    Mark settled to kitchen
-                  </button>
-                )}
-                <select aria-label={`Update status for ${order.order_number}`} value={order.status} disabled={!NEXT_ORDER_STATUSES[order.status]?.length} onChange={(event) => updateStatus(order, event.target.value)}>
-                  {[order.status, ...(NEXT_ORDER_STATUSES[order.status] || [])].map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}
-                </select>
-                <label className="admin-rider-assignment">Rider assignment
-                  <select
-                    aria-label={`Rider assignment for ${order.order_number}`}
-                    value={order.rider_assignment_mode === "manual"
-                      ? order.assigned_rider_id || order.pending_rider_id || "auto"
-                      : "auto"}
-                    disabled={!["accepted", "preparing", "ready"].includes(order.status) || busy}
-                    onChange={(event) => assignRider(order, event.target.value === "auto" ? "" : event.target.value)}
-                  >
-                    <option value="auto">Auto-assign · nearest available</option>
-                    {staff.filter((member) => member.role === "rider").map((rider) => (
-                      <option key={rider.id} value={rider.id}>{rider.email} — {rider.online ? "online" : "offline"}</option>
-                    ))}
-                  </select>
-                  {order.assigned_rider_id && order.rider_assignment_mode === "auto" &&
-                    <small className="portal-muted">Auto-accepted by rider {staff.find((member) => member.id === order.assigned_rider_id)?.email || ""}</small>}
-                </label>
-              </article>
-            ))}
-            {!orders.length && <p className="portal-muted">No orders found.</p>}
+              {orders.map((order) => renderOrderCard(order))}
+              {!orders.length && <p className="portal-muted">No active orders right now. Closed orders are in Order history.</p>}
+            </section>
+          </details>
+          <details className="admin-section" id="admin-order-history">
+            <summary className="admin-section-summary">
+              <span><strong>Order history</strong><small>Delivered, rejected, and cancelled orders · payment follow-up remains available</small></span>
+              <span className="admin-section-count">{historyOrders.length} loaded{historyHasMore ? " · more available" : ""}</span>
+            </summary>
+            <section className="portal-list admin-section-content">
+              {historyOrders.map((order) => renderOrderCard(order, true))}
+              {!historyOrders.length && <p className="portal-muted">No closed orders yet.</p>}
+              {historyHasMore && (
+                <button
+                  className="admin-button-secondary admin-history-load-more"
+                  disabled={historyLoading}
+                  onClick={loadOlderHistory}
+                >
+                  {historyLoading ? "Loading…" : "Load older orders"}
+                </button>
+              )}
             </section>
           </details>
           <details className="admin-section" id="admin-customers">

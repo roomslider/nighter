@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zepto live tracking mockup</title>
+<meta name="claude:search" content="Interactive mockup of a quick-commerce live order tracking screen in the style of Zepto. A rider scooter moves along a route on a map from the dark store to the customer. A bottom drawer can be swiped up to shrink the map and show delivery steps, address, items and bill. Phone-frame layout, purple and pink.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#efe9f7;--ink:#1d1230;--muted:#6f6483;--purple:#4b1a8a;--pink:#ff3269;--green:#1f9d63;--line:#e3dcef;--sheet:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#150d24}}
+:root[data-theme="dark"]{--bg:#150d24}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);display:flex;justify-content:center;padding:16px}
+.phone{width:100%;max-width:380px;height:min(calc(100dvh - 32px),720px);min-height:520px;background:var(--sheet);border-radius:28px;overflow:hidden;box-shadow:0 12px 40px rgba(40,10,80,.28);position:relative;display:flex;flex-direction:column}
+.top{background:var(--purple);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px;flex:none}
+.top b{font-size:17px}
+.top small{display:block;opacity:.8;font-size:12px}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--pink);display:grid;place-items:center;font-weight:800;font-size:18px}
+.mapwrap{flex:1;min-height:0;background:#f4f1f8}
+.map{display:block;width:100%;height:100%}
+.sheet{flex:none;height:150px;background:var(--sheet);border-radius:22px 22px 0 0;margin-top:-18px;position:relative;display:flex;flex-direction:column;box-shadow:0 -6px 20px rgba(40,10,80,.12);transition:height .25s ease}
+.sheet.drag{transition:none}
+.grip{flex:none;padding:8px 16px 0;touch-action:none;cursor:grab;user-select:none}
+.grip:active{cursor:grabbing}
+.handle{width:42px;height:5px;border-radius:5px;background:var(--line);margin:0 auto 10px}
+.eta{display:flex;align-items:baseline;justify-content:space-between}
+.eta strong{font-size:32px;letter-spacing:-.5px}
+.eta span{color:var(--muted);font-size:13px}
+.status{margin:0 0 8px;font-size:15px;font-weight:600}
+.bar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin-bottom:12px}
+.bar i{display:block;height:100%;width:0;background:var(--pink)}
+.body{flex:1;min-height:0;overflow:hidden;padding:0 16px 16px}
+.sheet.full .body{overflow-y:auto}
+.steps{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:10px}
+.steps li{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--muted)}
+.steps li::before{content:"";width:14px;height:14px;border-radius:50%;border:2px solid var(--line);flex:none}
+.steps li.done{color:var(--ink)}
+.steps li.done::before{background:var(--green);border-color:var(--green)}
+.steps li.now{color:var(--ink);font-weight:600}
+.steps li.now::before{border-color:var(--pink);background:#fff;box-shadow:0 0 0 4px rgba(255,50,105,.18)}
+.rider{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:16px;padding:10px 12px}
+.av{width:42px;height:42px;border-radius:50%;background:var(--purple);color:#fff;display:grid;place-items:center;font-weight:700}
+.rider div.t{flex:1;font-size:14px}.rider div.t small{display:block;color:var(--muted)}
+button{font:inherit;border:0;cursor:pointer}
+.ic{width:40px;height:40px;border-radius:50%;background:#f3edfb;color:var(--purple);font-size:17px}
+.ic:focus-visible,.replay:focus-visible,.grip:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+h3{margin:18px 0 8px;font-size:15px}
+.addr{font-size:14px;color:var(--muted);line-height:1.45;margin:0}
+.addr b{color:var(--ink)}
+.items{list-style:none;margin:0;padding:0}
+.items li,.bill div{display:flex;justify-content:space-between;gap:12px;font-size:14px;padding:7px 0;border-bottom:1px solid var(--line)}
+.items li span:first-child{flex:1}
+.items em{font-style:normal;color:var(--muted);margin-left:6px}
+.bill div:last-child{border-bottom:0;font-weight:700;font-size:15px}
+.bill .free{color:var(--green)}
+.replay{margin-top:16px;width:100%;padding:12px;border-radius:14px;background:var(--purple);color:#fff;font-weight:600}
+.toast{position:absolute;left:50%;top:80px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:20px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;white-space:nowrap;z-index:5}
+.toast.on{opacity:1}
+.pulse{animation:pulse 1.6s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes pulse{0%{transform:scale(.6);opacity:.7}100%{transform:scale(2.2);opacity:0}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}.sheet{transition:none}}
+</style>
+</head>
+<body>
+<div class="phone" id="phone">
+  <div class="top" id="top"><div class="logo">Z</div><div><b>Order #ZP48213</b><small>Delivering to Vijay Nagar, Indore</small></div></div>
+
+  <div class="mapwrap">
+  <svg class="map" viewBox="0 0 360 380" role="img" aria-label="Map showing the rider’s route from the store to your home">
+    <rect width="360" height="380" fill="#f4f1f8"/>
+    <rect x="86" y="186" width="80" height="60" rx="8" fill="#d9efd9"/>
+    <rect x="196" y="96" width="80" height="60" rx="8" fill="#e6e0f3"/>
+    <rect x="20" y="276" width="36" height="80" rx="8" fill="#e6e0f3"/>
+    <rect x="306" y="96" width="40" height="60" rx="8" fill="#e6e0f3"/>
+    <g stroke="#fff" stroke-width="16" fill="none" stroke-linecap="round">
+      <path d="M0 90H360M0 170H360M0 260H360M0 340H360"/><path d="M70 0V380M180 0V380M290 0V380"/>
+    </g>
+    <path id="route" d="M70 90V170H180V260H290V310" fill="none" stroke="#cdbfe6" stroke-width="5" stroke-dasharray="2 9" stroke-linecap="round"/>
+    <path id="done" d="M70 90V170H180V260H290V310" fill="none" stroke="#4b1a8a" stroke-width="5" stroke-linecap="round"/>
+    <g transform="translate(70 90)"><circle r="13" fill="#4b1a8a"/><text y="5" text-anchor="middle" font-size="14" font-weight="800" fill="#fff">Z</text></g>
+    <text x="84" y="76" font-size="11" fill="#4b1a8a" font-weight="600">Zepto store</text>
+    <g transform="translate(290 310)"><path d="M0 0l-10-18a12 12 0 1 1 20 0z" transform="translate(0 4)" fill="#ff3269"/><circle cy="-8" r="4" fill="#fff"/></g>
+    <text x="236" y="335" font-size="11" fill="#c01048" font-weight="600">Your home</text>
+    <g id="rider"><circle class="pulse" r="12" fill="#ff3269"/><circle r="9" fill="#fff" stroke="#ff3269" stroke-width="3"/><circle r="3.5" fill="#ff3269"/></g>
+  </svg>
+  </div>
+
+  <div class="sheet" id="sheet">
+    <div class="grip" id="grip" tabindex="0" role="button" aria-label="Drag or press Enter to expand order details">
+      <div class="handle"></div>
+      <div class="eta"><strong id="eta">9 min</strong><span id="dist">1.8 km away</span></div>
+      <p class="status" id="status">Packing your order</p>
+      <div class="bar"><i id="fill"></i></div>
+    </div>
+    <div class="body">
+      <ul class="steps" id="steps">
+        <li>Order placed</li><li>Packed at store</li><li>Out for delivery</li><li>Delivered</li>
+      </ul>
+      <div class="rider">
+        <div class="av">R</div>
+        <div class="t">Rahul S.<small>Your delivery partner</small></div>
+        <button class="ic" id="call" aria-label="Call rider">&#9742;</button>
+        <button class="ic" id="chat" aria-label="Chat with rider">&#9993;</button>
+      </div>
+
+      <h3>Delivery address</h3>
+      <p class="addr"><b>Home</b><br>Flat 304, Shree Residency, Vijay Nagar, Indore 452010</p>
+
+      <h3>Your items (6)</h3>
+      <ul class="items">
+        <li><span>Amul Taaza Milk 500 ml<em>x2</em></span><span>₹58</span></li>
+        <li><span>Banana 6 pcs</span><span>₹42</span></li>
+        <li><span>Britannia Bread</span><span>₹45</span></li>
+        <li><span>Eggs 6 pcs</span><span>₹60</span></li>
+        <li><span>Lay’s Magic Masala<em>x2</em></span><span>₹40</span></li>
+        <li><span>Maggi 4-pack</span><span>₹67</span></li>
+      </ul>
+
+      <h3>Bill summary</h3>
+      <div class="bill">
+        <div><span>Item total</span><span>₹312</span></div>
+        <div><span>Delivery fee</span><span class="free">Free</span></div>
+        <div><span>Handling fee</span><span>₹5</span></div>
+        <div><span>Total paid</span><span>₹317</span></div>
+      </div>
+
+      <button class="replay" id="replay">Replay delivery</button>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+(function(){
+  var route=document.getElementById('route'),done=document.getElementById('done'),rider=document.getElementById('rider');
+  var len=route.getTotalLength();
+  done.style.strokeDasharray=len;
+  var DURATION=45000,TOTAL_MIN=9,TOTAL_KM=1.8,t0=null,raf=null;
+  var lis=steps.querySelectorAll('li');
+
+  function render(p){
+    var pt=route.getPointAtLength(p*len);
+    rider.setAttribute('transform','translate('+pt.x+' '+pt.y+')');
+    done.style.strokeDashoffset=len*(1-p);
+    fill.style.width=(p*100)+'%';
+    var left=1-p;
+    if(p>=1){eta.textContent='Delivered';dist.textContent='At your door';status.textContent='Enjoy your order!';stage(4);return;}
+    eta.textContent=Math.max(1,Math.ceil(left*TOTAL_MIN))+' min';
+    dist.textContent=(left*TOTAL_KM).toFixed(1)+' km away';
+    if(p<0.08){status.textContent='Packing your order';stage(1);}
+    else if(p<0.88){status.textContent='Rahul is on the way';stage(2);}
+    else{status.textContent='Arriving now';stage(2);}
+  }
+  function stage(n){
+    for(var i=0;i<lis.length;i++){lis[i].className=i<n?'done':'';}
+    if(n<4){lis[n].className='now';}
+    if(n===1){lis[1].className='now';lis[0].className='done';}
+  }
+  function tick(ts){
+    if(!t0)t0=ts;
+    var p=Math.min(1,(ts-t0)/DURATION);
+    render(p);
+    if(p<1)raf=requestAnimationFrame(tick);
+  }
+  function start(){cancelAnimationFrame(raf);t0=null;render(0);raf=requestAnimationFrame(tick);}
+
+  /* ---- swipeable drawer ---- */
+  var phone=document.getElementById('phone'),top_=document.getElementById('top');
+  var sheetEl=document.getElementById('sheet'),grip=document.getElementById('grip');
+  var snaps=[150,340,500],idx=0,h=150,dragging=false,startY=0,startH=0,lastY=0,dir=0;
+
+  function calc(){
+    var max=phone.clientHeight-top_.offsetHeight-110;
+    snaps=[150,Math.round(max*0.6),max];
+  }
+  function setH(v,animate){
+    h=v;
+    sheetEl.classList.toggle('drag',!animate);
+    sheetEl.style.height=v+'px';
+    sheetEl.classList.toggle('full',v>=snaps[2]-4);
+  }
+  function snapTo(i){idx=i;setH(snaps[i],true);}
+  grip.addEventListener('pointerdown',function(e){
+    dragging=true;startY=lastY=e.clientY;startH=h;dir=0;
+    grip.setPointerCapture(e.pointerId);
+    sheetEl.classList.add('drag');
+  });
+  grip.addEventListener('pointermove',function(e){
+    if(!dragging)return;
+    var v=startH+(startY-e.clientY);
+    v=Math.max(snaps[0],Math.min(snaps[2],v));
+    if(e.clientY!==lastY){dir=lastY-e.clientY>0?1:-1;}
+    lastY=e.clientY;
+    setH(v,false);
+  });
+  function end(e){
+    if(!dragging)return;
+    dragging=false;
+    var moved=Math.abs(startY-lastY);
+    if(moved<5){snapTo(idx===2?0:idx+1);return;}
+    var target=h+dir*60,best=0;
+    for(var i=1;i<snaps.length;i++){if(Math.abs(snaps[i]-target)<Math.abs(snaps[best]-target))best=i;}
+    snapTo(best);
+  }
+  grip.addEventListener('pointerup',end);
+  grip.addEventListener('pointercancel',end);
+  grip.addEventListener('keydown',function(e){
+    if(e.key==='Enter'||e.key===' '){e.preventDefault();snapTo(idx===2?0:idx+1);}
+    if(e.key==='ArrowUp'){e.preventDefault();snapTo(Math.min(2,idx+1));}
+    if(e.key==='ArrowDown'){e.preventDefault();snapTo(Math.max(0,idx-1));}
+  });
+  window.addEventListener('resize',function(){calc();snapTo(idx);});
+
+  var tt;
+  function toast(msg){
+    var el=document.getElementById('toast');
+    el.textContent=msg;el.classList.add('on');
+    clearTimeout(tt);tt=setTimeout(function(){el.classList.remove('on');},1800);
+  }
+  document.getElementById('call').onclick=function(){toast('Calling Rahul…');};
+  document.getElementById('chat').onclick=function(){toast('Chat opened with Rahul');};
+  document.getElementById('replay').onclick=function(){start();snapTo(0);};
+  calc();snapTo(0);start();
+})();
+</script>
+</body>
+</html>

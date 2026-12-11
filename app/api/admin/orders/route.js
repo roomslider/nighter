@@ -28,15 +28,25 @@ export async function GET(request) {
   }
 
   const status = new URL(request.url).searchParams.get("status");
+  const closedStatuses = ["delivered", "rejected", "cancelled"];
+  const historyOffset = Number(new URL(request.url).searchParams.get("offset") || 0);
+  if (status === "history" && (!Number.isSafeInteger(historyOffset) || historyOffset < 0)) {
+    return jsonError("Order history offset is invalid.", 400);
+  }
   let query = supabase.from("orders")
     .select("id,order_number,customer_id,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,delivery_notes,items,subtotal_inr,gross_subtotal_inr,discount_inr,coupon_code,delivery_fee_inr,total_inr,payment_method,payment_status,status,workflow_status,rejection_reason,refund_status,refund_reference,refund_note,refund_updated_at,cod_cash_status,cod_cash_received_at,kitchen_settlement_status,kitchen_settled_at,rider_earning_inr,rider_payout_status,rider_paid_at,assigned_rider_id,rider_assignment_mode,created_at")
-    .order("created_at", { ascending: false })
-    .limit(100);
-  if (status) {
+    .order("created_at", { ascending: false });
+  if (status === "active") {
+    query = query.not("workflow_status", "in", `("${closedStatuses.join('","')}")`).limit(100);
+  } else if (status === "history") {
+    query = query.in("workflow_status", closedStatuses).range(historyOffset, historyOffset + 100);
+  } else if (status) {
     if (!Object.hasOwn(ORDER_TRANSITIONS, status)) {
       return jsonError("Unknown order status.", 400);
     }
-    query = query.eq("workflow_status", status);
+    query = query.eq("workflow_status", status).limit(100);
+  } else {
+    query = query.limit(100);
   }
   const { data, error } = await query;
   if (error) {
@@ -47,12 +57,14 @@ export async function GET(request) {
     return jsonError("Could not load orders.", 500);
   }
 
+  const hasMoreHistory = status === "history" && data.length > 100;
+  const visibleOrders = hasMoreHistory ? data.slice(0, 100) : data;
   const pendingRiderIds = new Map();
-  if (data.length) {
+  if (visibleOrders.length && status !== "history") {
     const { data: offers, error: offersError } = await supabase
       .from("rider_order_offers")
       .select("order_id,rider_id")
-      .in("order_id", data.map((order) => order.id))
+      .in("order_id", visibleOrders.map((order) => order.id))
       .eq("state", "offered")
       .gt("expires_at", new Date().toISOString());
     if (offersError) {
@@ -63,11 +75,12 @@ export async function GET(request) {
   }
 
   return Response.json({
-    orders: data.map((order) => ({
+    orders: visibleOrders.map((order) => ({
       ...order,
       status: workflowStatus(order),
       pending_rider_id: pendingRiderIds.get(order.id) || null
-    }))
+    })),
+    ...(status === "history" ? { hasMore: hasMoreHistory } : {})
   }, { headers: { "Cache-Control": "no-store" } });
 }
 

@@ -50,12 +50,45 @@
   right: 0;
   left: 0;
   width: 100vw;
-  height: 56svh;
+  height: var(--tracking-map-height, 72svh);
   overflow: hidden;
   border: 0;
   border-radius: 0 0 24px 24px;
   background: #101a21;
+  transition: var(--tracking-map-transition, height .32s ease);
 }
+
+.immersiveMapLoading {
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: grid;
+  height: var(--tracking-map-height, 72svh);
+  place-items: center;
+  overflow: hidden;
+  border-radius: 0 0 24px 24px;
+  background: #101a21;
+  color: var(--customer-muted);
+  font-size: 12px;
+  transition: var(--tracking-map-transition, height .32s ease);
+}
+
+.immersiveMapLoading::before,
+.immersiveMapLoading::after {
+  position: absolute;
+  width: 150%;
+  height: 1px;
+  background: #d3ddc916;
+  content: "";
+  transform: rotate(-18deg);
+}
+
+.immersiveMapLoading::before { top: 42%; left: -20%; }
+.immersiveMapLoading::after { top: 65%; left: -10%; transform: rotate(28deg); }
+.immersiveMapLoading { isolation: isolate; }
+.immersiveMapLoading::before, .immersiveMapLoading::after { z-index: -1; }
 
 .immersive .status {
   position: relative;
@@ -119,7 +152,7 @@
 .riderCallDisabled { color: var(--customer-muted); font-size: 10px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .compact .mapFrame {
-    transition-duration: .01ms;
-  }
+  .compact .mapFrame,
+  .immersive .mapFrame,
+  .immersiveMapLoading { transition: none; }
 }
