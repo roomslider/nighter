@@ -1,10 +1,12 @@
-.page {
+.page:global(.portal) {
   position: relative;
   z-index: 0;
+  display: flex;
   width: 100%;
   max-width: none;
   height: 100svh;
   min-height: 100svh;
+  flex-direction: column;
   margin: 0;
   padding: 0;
   overflow: hidden;
@@ -13,18 +15,17 @@
 }
 
 .mapPlaceholder {
-  position: fixed;
+  position: relative;
   z-index: 1;
-  inset: 0 0 auto;
   display: grid;
-  height: var(--tracking-map-height, 72svh);
+  height: 50svh;
+  flex: 0 0 50svh;
   place-items: center;
   overflow: hidden;
   background:
     radial-gradient(ellipse at 50% 45%, #203744 0, #12252e 42%, #0c1921 75%);
   color: var(--customer-muted);
   font-size: 12px;
-  transition: var(--tracking-map-transition, height .32s ease);
 }
 
 .mapPlaceholder::before,
@@ -42,7 +43,7 @@
 .mapPlaceholder span { position: relative; z-index: 1; }
 
 .mapHeader {
-  position: fixed;
+  position: absolute;
   z-index: 5;
   top: max(10px, env(safe-area-inset-top, 0px));
   left: 50%;
@@ -84,77 +85,52 @@
   text-decoration: none;
 }
 
-.bottomSheet {
-  position: absolute;
+.orderPanel {
+  position: relative;
   z-index: 10;
-  top: 72svh;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  flex: 1;
+  min-height: 0;
   display: flex;
   width: min(100%, 720px);
   flex-direction: column;
-  min-height: 0;
   margin: 0 auto;
-  padding: 0 0 calc(12px + env(safe-area-inset-bottom, 0px));
-  border: 1px solid var(--customer-border);
-  border-bottom: 0;
-  border-radius: 22px 22px 0 0;
+  padding: 0 0 env(safe-area-inset-bottom, 0px);
+  border-top: 1px solid var(--customer-border);
   background: var(--customer-surface);
-  box-shadow: 0 -10px 30px rgb(0 0 0 / 28%), inset 0 1px rgb(255 255 255 / 4%);
   overflow: hidden;
-  transition: top .32s cubic-bezier(.22, 1, .36, 1);
 }
 
-.sheetDragging { transition: none; }
-
-.page .sheetGrip {
+.orderSummary {
   display: grid;
   flex: none;
   width: 100%;
-  gap: 8px;
-  padding: 8px 16px 10px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  touch-action: none;
-  user-select: none;
-  cursor: grab;
+  gap: 5px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--customer-border);
 }
 
-.sheetGrip:active { cursor: grabbing; }
-.sheetGrip:focus-visible { outline: 2px solid var(--customer-accent); outline-offset: -3px; }
-
-.sheetHandle {
-  display: block;
-  width: 42px;
-  height: 5px;
-  margin: 0 auto 2px;
-  border-radius: 99px;
-  background: var(--customer-border);
-}
-
-.sheetSummary { display: grid; gap: 4px; }
 .etaLine { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .etaLine strong { color: var(--customer-text); font-size: 30px; letter-spacing: -.04em; line-height: 1.1; }
 .etaLine small { color: var(--customer-muted); font-size: 12px; }
 .summaryStatus { overflow: hidden; color: var(--customer-text); font-size: 13px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .progressTrack { height: 5px; overflow: hidden; border-radius: 99px; background: var(--customer-border); }
 .progressTrack span { display: block; height: 100%; border-radius: inherit; background: var(--customer-accent); transition: width .25s ease; }
-
 .sheetBody {
-  flex: 1;
-  min-height: 0;
+  flex: none;
   padding: 0 16px 16px;
-  overflow: hidden;
 }
 
-.sheetBodyCollapsed { display: none; }
-.sheetBodyScrollable { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
-.sheetBodyScrollable::-webkit-scrollbar { display: none; }
+.detailsBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.detailsBody::-webkit-scrollbar { display: none; }
+.detailsTitle { margin: 10px 0 4px; color: var(--customer-text); font-size: 16px; }
 
 .steps {
   display: grid;
@@ -224,5 +200,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mapPlaceholder, .bottomSheet, .progressTrack span { transition: none; }
+  .progressTrack span { transition: none; }
 }
