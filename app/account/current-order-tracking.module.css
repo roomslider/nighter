@@ -196,7 +196,7 @@
 .bottomSheet::-webkit-scrollbar { display: none; }
 .sheetDragging { transition: transform .08s linear; }
 .sheetRaised {
-  top: 38svh;
+  top: 32svh;
   border-top-color: color-mix(in srgb, var(--customer-border) 75%, transparent);
   box-shadow: 0 -16px 36px rgb(0 0 0 / 36%), inset 0 1px rgb(255 255 255 / 5%);
 }
