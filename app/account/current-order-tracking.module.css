@@ -123,10 +123,12 @@
 .detailsBody {
   flex: 1;
   min-height: 0;
+  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
+  scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 
 .detailsBody::-webkit-scrollbar { display: none; }
