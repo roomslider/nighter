@@ -91,7 +91,7 @@ export default function DeliveryTracker({
           onDuration={setRoadSeconds}
         />
       </div>
-      {immersive && (
+      {immersive && mapCollapsed && (
         <div className={`${styles.etaCard} ${mapCollapsed ? styles.etaCollapsed : ""}`} role="status" aria-live="polite">
           <span className={styles.etaEyebrow}>ESTIMATED DELIVERY</span>
           <strong className={styles.etaValue}>{estimate}</strong>
