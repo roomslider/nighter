@@ -78,6 +78,7 @@ export default function AdminPanel() {
   const [orders, setOrders] = useState([]);
   const [menu, setMenu] = useState([]);
   const [coupons, setCoupons] = useState([]);
+  const [minimumOrderTotalInr, setMinimumOrderTotalInr] = useState("99");
   const [staff, setStaff] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [analytics, setAnalytics] = useState(null);
@@ -143,10 +144,11 @@ export default function AdminPanel() {
       api("/api/admin/staff"),
       api("/api/admin/customers"),
       api("/api/admin/coupons"),
+      api("/api/admin/settings"),
       api("/api/admin/analytics")
     ]);
     const errors = [];
-    const [orderResult, menuResult, staffResult, customerResult, couponResult, analyticsResult] = results;
+    const [orderResult, menuResult, staffResult, customerResult, couponResult, settingsResult, analyticsResult] = results;
     if (orderResult.status === "fulfilled") {
       const orderData = orderResult.value;
       setOrders(orderData.orders);
@@ -166,6 +168,9 @@ export default function AdminPanel() {
     else errors.push(`Customers: ${customerResult.reason.message}`);
     if (couponResult.status === "fulfilled") setCoupons(couponResult.value.coupons);
     else errors.push(`Coupons: ${couponResult.reason.message}`);
+    if (settingsResult.status === "fulfilled") {
+      setMinimumOrderTotalInr(String(settingsResult.value.minimumOrderTotalInr));
+    } else errors.push(`Settings: ${settingsResult.reason.message}`);
     if (analyticsResult.status === "fulfilled") {
       setAnalytics(analyticsResult.value);
       setAnalyticsError("");
@@ -304,6 +309,24 @@ export default function AdminPanel() {
       await loadAdminData();
     } catch (error) {
       setMessage(error.message);
+    }
+
+    async function saveMinimumOrder(event) {
+      event.preventDefault();
+      const minimum = Number(minimumOrderTotalInr);
+      if (!Number.isInteger(minimum) || minimum < 0) {
+        setMessage("Enter a valid minimum order amount.");
+        return;
+      }
+      try {
+        await api("/api/admin/settings", {
+          method: "PATCH",
+          body: JSON.stringify({ minimumOrderTotalInr: minimum })
+        });
+        setMessage(`Minimum order updated to ₹${minimum}.`);
+      } catch (error) {
+        setMessage(error.message);
+      }
     }
   }
 
@@ -803,7 +826,22 @@ export default function AdminPanel() {
               <span className="admin-section-count">{coupons.length} codes</span>
             </summary>
             <section className="portal-card admin-section-content">
-            <p className="portal-muted">Coupons apply to the items subtotal; the ₹150 minimum is checked after the discount. One code can be used per order, without a usage cap.</p>
+            <form className="portal-form" onSubmit={saveMinimumOrder}>
+              <label>
+                Minimum order total (₹)
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  step="1"
+                  value={minimumOrderTotalInr}
+                  onChange={(event) => setMinimumOrderTotalInr(event.target.value)}
+                  aria-label="Minimum order total in rupees"
+                />
+              </label>
+              <button type="submit">Save minimum order</button>
+            </form>
+            <p className="portal-muted">Minimum order is checked after coupon discounts and includes the delivery fee. Delivery remains ₹29 below ₹199 and free at ₹199 or above.</p>
             <form className="portal-form" onSubmit={saveCoupon}>
               <input
                 required

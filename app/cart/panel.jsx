@@ -6,7 +6,7 @@ import { useCart, useMenu } from "../app-providers";
 import { deliveryFeeForSubtotal } from "../../lib/order-pricing.js";
 import styles from "./cart.module.css";
 
-const MINIMUM_TOTAL = 150;
+const MINIMUM_TOTAL = 99;
 const ADDON_PRICE = 19;
 const MAX_SUGGESTION_EXTRA = 50;
 
@@ -14,7 +14,7 @@ function priceFor(item, line) {
   return item.price + (line.cheese ? ADDON_PRICE : 0) + (line.paneer ? ADDON_PRICE : 0);
 }
 
-export default function CartPanel() {
+export default function CartPanel({ onCheckout }) {
   const menu = useMenu();
   const { cart, setQuantity, toggleAddon, removeItem } = useCart();
   const itemsById = useMemo(
@@ -212,16 +212,14 @@ export default function CartPanel() {
               <Link href="/">Add more</Link>
             </aside>
           )}
-          <Link
+          <button
             className={styles.primaryButton}
-            href="/checkout"
-            aria-disabled={Boolean(unavailable.length || remaining > 0)}
-            onClick={(event) => {
-              if (unavailable.length || remaining > 0) event.preventDefault();
-            }}
+            type="button"
+            disabled={!onCheckout || Boolean(unavailable.length || remaining > 0)}
+            onClick={onCheckout}
           >
-            Continue with delivery location
-          </Link>
+            Continue to delivery details
+          </button>
           <Link className={styles.secondaryButton} href="/">Add more items</Link>
         </>
       )}

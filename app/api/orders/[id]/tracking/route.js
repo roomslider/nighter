@@ -15,7 +15,7 @@ export async function GET(request, { params }) {
     const supabase = getSupabaseAdmin();
     const { data: order, error: orderError } = await supabase
       .from("orders")
-      .select("id,order_number,status,workflow_status,delivery_latitude,delivery_longitude,customer_id")
+      .select("id,order_number,status,workflow_status,delivery_latitude,delivery_longitude,customer_id,assigned_rider_id")
       .eq("id", id)
       .maybeSingle();
     if (orderError) throw orderError;
@@ -41,6 +41,28 @@ export async function GET(request, { params }) {
       kitchen.longitude = 75.8658768;
     }
 
+    let riderDetails = null;
+    if (order.assigned_rider_id) {
+      try {
+        const { data: riderUser } = await supabase.auth.admin.getUserById(order.assigned_rider_id);
+        if (riderUser?.user) {
+          const riderMetadata = riderUser.user.user_metadata || {};
+          const riderName =
+            riderMetadata.full_name ||
+            riderMetadata.name ||
+            riderMetadata.display_name ||
+            "Nighters rider";
+          const riderPhone =
+            riderUser.user.phone ||
+            riderMetadata.phone ||
+            "";
+          riderDetails = { name: riderName, phone: riderPhone };
+        }
+      } catch (riderError) {
+        console.warn("Could not load assigned rider details:", riderError.message);
+      }
+    }
+
     return Response.json({
       orderNumber: order.order_number,
       status,
@@ -49,6 +71,7 @@ export async function GET(request, { params }) {
         longitude: order.delivery_longitude
       } : null,
       kitchen,
+      riderDetails,
       rider: location ? {
         latitude: location.latitude,
         longitude: location.longitude,

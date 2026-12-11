@@ -9,18 +9,11 @@ import { createBrowserClient } from "@supabase/ssr";
 import { dashboardPathForRole } from "../lib/role-routing.js";
 import { uploadMenuImage } from "../lib/cloudinary-upload.js";
 import { deliveryFeeForSubtotal, FREE_DELIVERY_THRESHOLD_INR } from "../lib/order-pricing.js";
-import GoogleLogin from "./auth/google-login";
+import { formatNominatimLocation } from "../lib/geocoding.js";
 import GoogleOneTap from "./auth/google-one-tap";
 
-const HERO_LINES = [
-  "Raat lambi, cravings stronger.",
-  "Bas ek snack... pakka? 👀",
-  "Kal se healthy. Aaj fries.",
-  "POV: fridge khaali, cravings full.",
-  "Kaam kal bhi hoga. Maggi abhi.",
-  "Midnight mood? Samosa samajh gaya."
-];
 const FOOD_ART = ["🥟", "🍔", "🌯", "🥪", "🍫", "🍜", "🍝", "🍟", "🥟", "🧀", "🍕", "🍫", "🥖", "🥤", "☕", "🍱"];
+const CATEGORY_ART = ["🌙", "🍜", "🥪", "🍟", "🍰", "🥤", "🍔", "✨"];
 
 function itemPrice(item, line) {
   return (item.price || 0) + (line?.cheese ? 19 : 0) + (line?.paneer ? 19 : 0);
@@ -39,7 +32,7 @@ export default function NightersHome() {
   const searchInputRef = useRef(null);
   const cartBarRef = useRef(null);
   const deliverySparkleTimerRef = useRef(null);
-  const [activeCategory, setActiveCategory] = useState(0);
+  const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedItem, setSelectedItem] = useState(null);
   const [detailImageError, setDetailImageError] = useState(false);
   const [cartPulse, setCartPulse] = useState(0);
@@ -53,16 +46,19 @@ export default function NightersHome() {
   const [editImagePreview, setEditImagePreview] = useState("");
   const [savingMenuItem, setSavingMenuItem] = useState(false);
   const [menuEditorMessage, setMenuEditorMessage] = useState("");
-  const [heroIndex, setHeroIndex] = useState(0);
   const [location, setLocation] = useState({ primary: "Location not set", secondary: "Allow access to show your area" });
   const [locating, setLocating] = useState(false);
-  const [showPermissions, setShowPermissions] = useState(false);
+  const [showAddressSheet, setShowAddressSheet] = useState(false);
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [addressLoadError, setAddressLoadError] = useState("");
+  const [showWelcome, setShowWelcome] = useState(false);
   const [supabase, setSupabase] = useState(null);
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
-  const [showGoogleLogin, setShowGoogleLogin] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [currentOrder, setCurrentOrder] = useState(null);
+  const [floatingMode, setFloatingMode] = useState("track");
+  const floatingTouchStartRef = useRef(null);
   useEffect(() => {
     function focusMenuSearch() {
       searchInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -70,16 +66,6 @@ export default function NightersHome() {
     }
     window.addEventListener("nighters:focus-menu-search", focusMenuSearch);
     return () => window.removeEventListener("nighters:focus-menu-search", focusMenuSearch);
-  }, []);
-
-  const showGoogleLoginFallback = useCallback(() => {
-    try {
-      if (localStorage.getItem("nighters-google-login-seen") !== "yes") {
-        setShowGoogleLogin(true);
-      }
-    } catch {
-      setShowGoogleLogin(true);
-    }
   }, []);
 
   const lines = Object.values(cart);
@@ -93,6 +79,7 @@ export default function NightersHome() {
   const freeDeliveryRemaining = Math.max(0, FREE_DELIVERY_THRESHOLD_INR - subtotal);
   const deliveryProgress = Math.min(100, subtotal / FREE_DELIVERY_THRESHOLD_INR * 100);
   const cartBarEmpty = !cartLoaded || itemCount === 0;
+  const floatingBarEmpty = !currentOrder && cartBarEmpty;
   const selectedArtIndex = selectedItem
     ? Math.max(0, menu.flatMap((category) => category.items).findIndex((item) => item.id === selectedItem.id)) % FOOD_ART.length
     : 0;
@@ -102,16 +89,18 @@ export default function NightersHome() {
   }, []);
   const filteredMenu = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return menu.map((category) => ({
-      ...category,
-      items: category.items.filter((item) =>
-        !query ||
-        item.name.toLowerCase().includes(query) ||
-        item.subcategory.toLowerCase().includes(query) ||
-        category.name.toLowerCase().includes(query)
-      )
-    }));
-  }, [menu, search]);
+    return menu
+      .filter((category) => selectedCategory === "all" || category.name === selectedCategory)
+      .map((category) => ({
+        ...category,
+        items: category.items.filter((item) =>
+          !query ||
+          item.name.toLowerCase().includes(query) ||
+          item.subcategory.toLowerCase().includes(query) ||
+          category.name.toLowerCase().includes(query)
+        )
+      }));
+  }, [menu, search, selectedCategory]);
 
   const requestLocation = useCallback(async () => {
     if (!navigator.geolocation) {
@@ -125,9 +114,9 @@ export default function NightersHome() {
     try {
       position = await new Promise((resolve, reject) => {
         navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: false,
-          timeout: 15000,
-          maximumAge: 60000
+          enableHighAccuracy: true,
+          timeout: 20000,
+          maximumAge: 0
         });
       });
     } catch (error) {
@@ -164,18 +153,7 @@ export default function NightersHome() {
       });
       if (!response.ok) throw new Error(`OpenStreetMap lookup returned HTTP ${response.status}`);
       const result = await response.json();
-      const address = result.address || {};
-      const area = address.neighbourhood || address.suburb || address.quarter ||
-        address.city_district || address.residential || address.village ||
-        address.town || address.city || address.county || result.name;
-      const city = address.city || address.town || address.village || address.municipality || address.county;
-      const secondary = [city, address.state]
-        .filter((value, index, values) => value && value !== area && values.indexOf(value) === index)
-        .join(", ") || result.display_name || "Address found";
-      const nextLocation = {
-        primary: area || result.display_name?.split(",")[0] || "Address found",
-        secondary
-      };
+      const nextLocation = formatNominatimLocation(result);
       setLocation(nextLocation);
       try {
         localStorage.setItem("nighters-delivery-area", JSON.stringify(nextLocation));
@@ -197,13 +175,14 @@ export default function NightersHome() {
         const parsed = JSON.parse(savedArea);
         if (typeof parsed.primary === "string" && typeof parsed.secondary === "string") setLocation(parsed);
       }
-      if (localStorage.getItem("nighters-permissions-setup") !== "yes") {
-        setShowPermissions(true);
+      if (localStorage.getItem("nighters-welcome-seen") !== "yes") {
+        setShowWelcome(true);
       } else if (localStorage.getItem("nighters-location-enabled") === "yes") {
         requestLocation();
       }
     } catch (error) {
       console.warn("Could not restore location preferences.", error);
+      setShowWelcome(true);
     }
 
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -218,7 +197,6 @@ export default function NightersHome() {
       if (error) console.warn("Could not check the saved sign-in session.", error);
       setSession(data.session);
       setAuthReady(true);
-      if (!data.session && !process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) showGoogleLoginFallback();
     }).catch((error) => {
       console.error("Could not check the saved sign-in session.", error);
       setAuthReady(true);
@@ -226,10 +204,82 @@ export default function NightersHome() {
     const { data: listener } = client.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
       setAuthReady(true);
-      if (nextSession) setShowGoogleLogin(false);
     });
     return () => listener.subscription.unsubscribe();
-  }, [requestLocation, showGoogleLoginFallback]);
+  }, [requestLocation]);
+
+  useEffect(() => {
+    if (!session?.access_token) {
+      setSavedAddresses([]);
+      setAddressLoadError("");
+      return undefined;
+    }
+
+    let active = true;
+    fetch("/api/profile", {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      cache: "no-store"
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not load saved addresses.");
+      if (active) {
+        setSavedAddresses(Array.isArray(result.profile?.addresses) ? result.profile.addresses : []);
+        setAddressLoadError("");
+      }
+    }).catch((error) => {
+      if (active) setAddressLoadError(error.message || "Could not load saved addresses.");
+    });
+
+    return () => { active = false; };
+  }, [session?.access_token]);
+
+  useEffect(() => {
+    if (!session?.access_token) {
+      setCurrentOrder(null);
+      setFloatingMode("cart");
+      return undefined;
+    }
+
+    let active = true;
+    const activeStatuses = new Set([
+      "pending_payment",
+      "placed",
+      "accepted",
+      "preparing",
+      "ready",
+      "picked_up",
+      "out_for_delivery"
+    ]);
+
+    const loadCurrentOrder = async () => {
+      try {
+        const response = await fetch("/api/orders", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store"
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not load current order.");
+        if (!active) return;
+        const nextOrder = Array.isArray(result.orders)
+          ? result.orders.find((order) => activeStatuses.has(order.status))
+          : null;
+        setCurrentOrder(nextOrder || null);
+        setFloatingMode(nextOrder ? "track" : "cart");
+      } catch (error) {
+        if (active) {
+          console.warn("Could not load the current order.", error);
+          setCurrentOrder(null);
+        }
+      }
+    };
+
+    loadCurrentOrder();
+    const refresh = window.setInterval(loadCurrentOrder, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(refresh);
+    };
+  }, [session?.access_token]);
 
   const role = session?.user?.app_metadata?.role;
   const staffDashboard = role === "kitchen" || role === "rider"
@@ -240,18 +290,13 @@ export default function NightersHome() {
   }, [router, staffDashboard]);
 
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
-    const timer = window.setInterval(() => setHeroIndex((index) => (index + 1) % HERO_LINES.length), 6000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    if (!selectedItem && !editingMenuItem) return undefined;
+    if (!selectedItem && !editingMenuItem && !showAddressSheet) return undefined;
     const previousOverflow = document.body.style.overflow;
     const closeOnEscape = (event) => {
       if (event.key === "Escape") {
         setSelectedItem(null);
         setEditingMenuItem(null);
+        setShowAddressSheet(false);
       }
     };
     document.body.style.overflow = "hidden";
@@ -260,7 +305,7 @@ export default function NightersHome() {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [selectedItem, editingMenuItem]);
+  }, [selectedItem, editingMenuItem, showAddressSheet]);
 
   useEffect(() => {
     if (!editImageFile || !editingMenuItem) {
@@ -272,50 +317,34 @@ export default function NightersHome() {
     return () => URL.revokeObjectURL(preview);
   }, [editImageFile, editingMenuItem]);
 
-  useEffect(() => {
-    const sections = menu.map((_, index) => document.getElementById(`category-${index}`)).filter(Boolean);
-    if (!("IntersectionObserver" in window) || !sections.length) return undefined;
-    const observer = new IntersectionObserver((entries) => {
-      const visible = entries.find((entry) => entry.isIntersecting);
-      if (visible) setActiveCategory(Number(visible.target.dataset.index));
-    }, { rootMargin: "-120px 0px -70% 0px" });
-    sections.forEach((section) => observer.observe(section));
-    return () => observer.disconnect();
-  }, [menu, filteredMenu]);
-
-  function allowPermissions() {
+  function dismissWelcome() {
     try {
-      localStorage.setItem("nighters-permissions-setup", "yes");
+      localStorage.setItem("nighters-welcome-seen", "yes");
     } catch (error) {
-      console.warn("Could not save permission preferences.", error);
+      console.warn("Could not save welcome preferences.", error);
     }
-    setShowPermissions(false);
-    requestLocation();
-    if ("Notification" in window && Notification.permission === "default") {
-      try {
-        Notification.requestPermission().catch((error) => console.error("Could not request notification permission.", error));
-      } catch (error) {
-        console.error("Could not request notification permission.", error);
-      }
-    }
+    setShowWelcome(false);
   }
 
-  function deferPermissions() {
+  function chooseSavedAddress(address, index) {
+    const house = address.house || address.flatRoom || "";
+    const area = address.area || address.address || address.fullAddress || "";
+    const nextLocation = {
+      primary: area || `${address.label || "Saved"} address`,
+      secondary: [house, address.floor, address.landmark && `Near ${address.landmark}`].filter(Boolean).join(", "),
+      hasHouseNumber: Boolean(house)
+    };
+    setLocation(nextLocation);
     try {
-      localStorage.setItem("nighters-permissions-setup", "yes");
+      localStorage.setItem("nighters-selected-profile-address-v1", String(index));
+      localStorage.removeItem("nighters-checkout-address-v1");
+      localStorage.setItem("nighters-delivery-area", JSON.stringify(nextLocation));
+      setAddressLoadError("");
+      setShowAddressSheet(false);
     } catch (error) {
-      console.warn("Could not save permission preferences.", error);
+      console.warn("Could not save the selected delivery address.", error);
+      setAddressLoadError("This address is selected for now, but could not be saved on this device.");
     }
-    setShowPermissions(false);
-  }
-
-  function closeGoogleLogin() {
-    try {
-      localStorage.setItem("nighters-google-login-seen", "yes");
-    } catch (error) {
-      console.warn("Could not save login prompt preference.", error);
-    }
-    setShowGoogleLogin(false);
   }
 
   function flyToCart(trigger) {
@@ -435,6 +464,34 @@ export default function NightersHome() {
     return <main className={styles.home} aria-busy="true" />;
   }
 
+  function handleFloatingTouchStart(event) {
+    floatingTouchStartRef.current = event.touches[0]?.clientX ?? null;
+  }
+
+  function handleFloatingTouchEnd(event) {
+    if (floatingTouchStartRef.current === null) return;
+    const endX = event.changedTouches[0]?.clientX;
+    if (!Number.isFinite(endX)) return;
+    const distance = endX - floatingTouchStartRef.current;
+    floatingTouchStartRef.current = null;
+    if (Math.abs(distance) < 36) return;
+    if (distance < 0 && currentOrder) setFloatingMode("cart");
+    if (distance > 0 && currentOrder) setFloatingMode("track");
+  }
+
+  function currentOrderStatusLabel(status) {
+    const labels = {
+      pending_payment: "Payment pending",
+      placed: "Order received",
+      accepted: "Order accepted",
+      preparing: "Being prepared",
+      ready: "Ready for pickup",
+      picked_up: "Rider picked up",
+      out_for_delivery: "Out for delivery"
+    };
+    return labels[status] || "Track order";
+  }
+
   async function enquire(item) {
     setDetailImageError(false);
     const message = `Hi Nighters, I'd like to enquire about ${item.name} (${item.subcategory}). Please share the price and customisation options.`;
@@ -456,74 +513,148 @@ export default function NightersHome() {
   }
 
   return (
-    <div className={styles.home}>
+    <div className={`${styles.home} customerTheme`}>
       <GoogleOneTap
         supabase={supabase}
-        enabled={authReady && !session && !showPermissions}
+        enabled={authReady && !session}
         onMessage={setAuthMessage}
-        onUnavailable={showGoogleLoginFallback}
       />
+      {authMessage && !showWelcome && <p className={styles.signInMessage} role="status">{authMessage}</p>}
       <header className={styles.header}>
-        <div className={styles.brandRow}>
+        <div className={styles.headerTop}>
           <Link className={styles.brand} href="/" aria-label="Nighters home">
             <img src="/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg" alt="" />
             <span>Nighters</span>
           </Link>
-          <p>Late night cravings<br />Powered by Nighters</p>
+          <span className={styles.deliveryPromise}>Late-night delivery · Indore</span>
+          <Link className={styles.profileButton} href="/profile" aria-label="Profile">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="8" r="3.3" />
+              <path d="M5 20c.7-3.5 3.1-5.3 7-5.3s6.3 1.8 7 5.3" />
+            </svg>
+          </Link>
         </div>
-        <button
-          className={styles.profileButton}
-          type="button"
-          aria-label="Open account menu"
-          aria-expanded={accountMenuOpen}
-          aria-controls="account-menu"
-          onClick={() => setAccountMenuOpen((open) => !open)}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
-        </button>
-        {accountMenuOpen && (
-          <nav className={styles.profileMenu} id="account-menu" aria-label="Account menu">
-            <Link href="/profile" onClick={() => setAccountMenuOpen(false)}>Profile</Link>
-            <Link href="/account" onClick={() => setAccountMenuOpen(false)}>Order history</Link>
-            <Link href="/current-order" onClick={() => setAccountMenuOpen(false)}>Current order</Link>
-            <Link href="/cart" onClick={() => setAccountMenuOpen(false)}>Cart</Link>
-          </nav>
-        )}
-        <button className={styles.location} type="button" onClick={requestLocation} disabled={locating}>
+        <button className={styles.location} type="button" onClick={() => setShowAddressSheet(true)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></svg>
-          <span><small>Deliver to</small><strong>{location.primary}</strong><small>{location.secondary}</small></span>
+          <span>
+            <small>Deliver to</small>
+            <strong>{location.primary}</strong>
+            <small>{location.secondary}</small>
+            {location.hasHouseNumber === false && location.primary !== "Location not set" && (
+              <small>Add a house or flat number at checkout.</small>
+            )}
+          </span>
           <span className={styles.chevron} aria-hidden="true">⌄</span>
         </button>
       </header>
-      <section className={styles.hero} aria-label="Late-night vibes">
-        <span className={styles.kicker}>NIGHT SHIFT MOOD</span>
-        <p className={styles.heroLine} aria-live="polite">{HERO_LINES[heroIndex]}</p>
-        <p className={styles.heroSub}>Good food. Zero judgement.</p>
-        <div className={styles.heroDots} aria-hidden="true">
-          {HERO_LINES.map((line, index) => <i className={index === heroIndex ? styles.activeDot : ""} key={line} />)}
+      {showAddressSheet && (
+        <div className={styles.addressOverlay} role="presentation" onClick={() => setShowAddressSheet(false)}>
+          <section
+            className={styles.addressSheet}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="address-sheet-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button type="button" className={styles.closeButton} onClick={() => setShowAddressSheet(false)} aria-label="Close address selector">×</button>
+            <span className={styles.kicker}>DELIVERY LOCATION</span>
+            <h2 id="address-sheet-title">Where should we deliver?</h2>
+            <button
+              type="button"
+              className={styles.currentLocationChoice}
+              onClick={async () => {
+                await requestLocation();
+                setShowAddressSheet(false);
+              }}
+              disabled={locating}
+            >
+              <span className={styles.addressChoiceIcon} aria-hidden="true">⌖</span>
+              <span><strong>{locating ? "Finding your location…" : "Use current location"}</strong><small>Get your delivery area from GPS</small></span>
+              <span aria-hidden="true">→</span>
+            </button>
+            {session ? (
+              <>
+                <h3 className={styles.savedAddressTitle}>Saved addresses</h3>
+                {savedAddresses.length ? (
+                  <div className={styles.savedAddressList}>
+                    {savedAddresses.map((address, index) => (
+                      <button
+                        key={`${address.type}-${address.label}-${address.house || address.flatRoom}-${index}`}
+                        type="button"
+                        className={styles.savedAddressChoice}
+                        onClick={() => chooseSavedAddress(address, index)}
+                      >
+                        <span className={styles.addressChoiceIcon} aria-hidden="true">{address.type === "work" || address.type === "office" ? "⌂" : "⌖"}</span>
+                        <span>
+                          <strong>{address.label || address.type || "Saved address"}{address.area ? ` · ${address.area}` : ""}</strong>
+                          <small>{[address.house || address.flatRoom, address.floor, address.landmark && `Near ${address.landmark}`].filter(Boolean).join(", ")}</small>
+                          {address.isDefault && <small className={styles.defaultAddressLabel}>Default address</small>}
+                        </span>
+                        <span aria-hidden="true">→</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className={styles.emptyAddressMessage}>No saved addresses yet. Add one from your profile.</p>
+                )}
+                {addressLoadError && <p className={styles.addressError} role="alert">{addressLoadError}</p>}
+                <Link className={styles.manageAddresses} href="/profile" onClick={() => setShowAddressSheet(false)}>Manage saved addresses</Link>
+              </>
+            ) : (
+              <div className={styles.addressSignIn}>
+                <p>Sign in to choose one of your saved delivery addresses.</p>
+                <Link href="/login?next=%2Fprofile" onClick={() => setShowAddressSheet(false)}>Sign in</Link>
+              </div>
+            )}
+          </section>
         </div>
-      </section>
+      )}
 
       <div className={styles.toolbar}>
-        <input id="menu-search" ref={searchInputRef} type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search menu…" aria-label="Search menu" />
+        <label className={styles.searchWrap} htmlFor="menu-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>
+          <input id="menu-search" ref={searchInputRef} type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search biryani, rolls, maggi…" aria-label="Search menu" />
+          {search && <button type="button" onClick={() => setSearch("")} aria-label="Clear search">×</button>}
+        </label>
         <nav className={styles.tabs} aria-label="Menu categories">
+          <button
+            className={selectedCategory === "all" ? styles.activeTab : ""}
+            type="button"
+            onClick={() => setSelectedCategory("all")}
+          >
+            <span aria-hidden="true">✦</span> All
+          </button>
           {menu.map((category, index) => (
             <button
-              className={index === activeCategory ? styles.activeTab : ""}
+              className={selectedCategory === category.name ? styles.activeTab : ""}
               key={category.name}
               type="button"
-              onClick={() => {
-                setActiveCategory(index);
-                document.getElementById(`category-${index}`)?.scrollIntoView({ behavior: "smooth" });
-              }}
+              onClick={() => setSelectedCategory(category.name)}
             >
+              <span aria-hidden="true">{CATEGORY_ART[(index + 1) % CATEGORY_ART.length]}</span>
               {category.name.replace(/ \(.*/, "")}
             </button>
           ))}
         </nav>
       </div>
+
+      <section className={styles.offerRail} aria-label="Delivery offers">
+        <article className={`${styles.offerCard} ${styles.offerDelivery}`}>
+          <span>FREE DELIVERY</span>
+          <strong>On orders of ₹199 or more</strong>
+          <small>{freeDeliveryRemaining ? `₹${freeDeliveryRemaining} away on your current cart` : "Unlocked on your current cart"}</small>
+        </article>
+        <article className={`${styles.offerCard} ${styles.offerCoupon}`}>
+          <span>GOT A COUPON?</span>
+          <strong>Apply it at checkout</strong>
+          <small>See your eligible savings before you pay</small>
+        </article>
+        <article className={`${styles.offerCard} ${styles.offerNight}`}>
+          <span>OPEN LATE</span>
+          <strong>Your night-shift cravings, sorted</strong>
+          <small>Freshly prepared by Nighters in Indore</small>
+        </article>
+      </section>
 
       <main className={styles.menu} id="menu">
         {filteredMenu.map((category, index) => {
@@ -595,6 +726,7 @@ export default function NightersHome() {
             <Link href="/refunds">Refunds</Link>
             <Link href="/delivery">Delivery</Link>
             <Link href="/contact">Contact</Link>
+            <Link href="/flowchart">Site flowchart</Link>
           </nav>
         </div>
         <p className={styles.footerAttribution}>
@@ -604,47 +736,71 @@ export default function NightersHome() {
 
       <Link
         ref={cartBarRef}
-        className={`${styles.cartBar} ${freeDeliveryRemaining === 0 ? styles.cartBarUnlocked : ""}`}
-        href="/cart"
-        data-empty={cartBarEmpty}
-        aria-hidden={cartBarEmpty}
-        aria-label={`View cart, ${itemCount} items, ₹${orderTotal}`}
-        tabIndex={cartBarEmpty ? -1 : 0}
+        className={`${styles.cartBar} ${floatingMode === "track" && currentOrder ? styles.trackBar : ""} ${floatingMode === "cart" && freeDeliveryRemaining === 0 ? styles.cartBarUnlocked : ""}`}
+        href={floatingMode === "track" && currentOrder ? "/current-order" : "/cart"}
+        data-empty={floatingBarEmpty}
+        aria-hidden={floatingBarEmpty}
+        aria-label={floatingMode === "track" && currentOrder
+          ? `Track order ${currentOrder.order_number}`
+          : `View cart, ${itemCount} items, ₹${orderTotal}`}
+        tabIndex={floatingBarEmpty ? -1 : 0}
+        onTouchStart={handleFloatingTouchStart}
+        onTouchEnd={handleFloatingTouchEnd}
       >
         <div className={`${styles.cartBarContent} ${cartPulse ? styles.cartBarPulse : ""}`} key={cartPulse}>
-          <div className={`${styles.deliveryOffer} ${freeDeliveryRemaining === 0 ? styles.deliveryUnlocked : ""}`}>
-            <span aria-live="polite">
-              {freeDeliveryRemaining > 0
-                ? `Add ₹${freeDeliveryRemaining} more for FREE delivery 🚚`
-                : "Yay! FREE delivery unlocked 🎉"}
-            </span>
-            {showDeliverySparkle && (
-              <span className={styles.deliverySparkle} key={deliverySparkleKey} aria-hidden="true">✦ ✧ ✦</span>
-            )}
-          </div>
-          <div
-            className={styles.deliveryProgress}
-            role="progressbar"
-            aria-label="Free delivery progress"
-            aria-valuemin={0}
-            aria-valuemax={FREE_DELIVERY_THRESHOLD_INR}
-            aria-valuenow={Math.min(subtotal, FREE_DELIVERY_THRESHOLD_INR)}
-          >
-            <span
-              className={freeDeliveryRemaining === 0 ? styles.deliveryProgressUnlocked : ""}
-              style={{ width: `${deliveryProgress}%` }}
-            />
-          </div>
-          <div className={styles.cartBarSummary}>
-            <div className={styles.cartBarTotal}>
-              <span>
-                <span className={styles.cartCountFlip} key={itemCount}>{itemCount}</span>
-                {" "}item{itemCount === 1 ? "" : "s"}
-              </span>
-              <strong>₹{orderTotal}</strong>
-            </div>
-            <span className={styles.viewCart}>View Cart <span aria-hidden="true">→</span></span>
-          </div>
+          {floatingMode === "track" && currentOrder ? (
+            <>
+              <div className={styles.trackProgress} aria-hidden="true"><span /></div>
+              <div className={styles.trackBarSummary}>
+                <div className={styles.trackBarInfo}>
+                  <span className={styles.trackDot} aria-hidden="true" />
+                  <div>
+                    <strong>{currentOrderStatusLabel(currentOrder.status)}</strong>
+                    <small>Order {currentOrder.order_number}</small>
+                  </div>
+                </div>
+                <span className={styles.viewCart}>Track <span aria-hidden="true">→</span></span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div
+                className={styles.deliveryProgress}
+                role="progressbar"
+                aria-label="Free delivery progress"
+                aria-valuemin={0}
+                aria-valuemax={FREE_DELIVERY_THRESHOLD_INR}
+                aria-valuenow={Math.min(subtotal, FREE_DELIVERY_THRESHOLD_INR)}
+              >
+                <span
+                  className={freeDeliveryRemaining === 0 ? styles.deliveryProgressUnlocked : ""}
+                  style={{ width: `${deliveryProgress}%` }}
+                />
+              </div>
+              <div className={styles.cartBarSummary}>
+                <div className={styles.cartBarInfo}>
+                  <div className={styles.cartBarTotal}>
+                    <span>
+                      <span className={styles.cartCountFlip} key={itemCount}>{itemCount}</span>
+                      {" "}item{itemCount === 1 ? "" : "s"}
+                    </span>
+                    <strong>₹{orderTotal}</strong>
+                  </div>
+                  <div className={`${styles.deliveryOffer} ${freeDeliveryRemaining === 0 ? styles.deliveryUnlocked : ""}`}>
+                    <span aria-live="polite">
+                      {freeDeliveryRemaining > 0
+                        ? `₹${freeDeliveryRemaining} to free delivery`
+                        : "Free delivery unlocked"}
+                    </span>
+                    {showDeliverySparkle && (
+                      <span className={styles.deliverySparkle} key={deliverySparkleKey} aria-hidden="true">✦ ✧ ✦</span>
+                    )}
+                  </div>
+                </div>
+                <span className={styles.viewCart}>View cart <span aria-hidden="true">→</span></span>
+              </div>
+            </>
+          )}
         </div>
       </Link>
 
@@ -756,29 +912,28 @@ export default function NightersHome() {
         </div>
       )}
 
-      {showPermissions && (
-        <div className={styles.permissionOverlay} role="dialog" aria-modal="true" aria-labelledby="permission-title">
-          <section className={styles.permissionCard}>
+      {showWelcome && !session && (
+        <div className={styles.welcomeOverlay} role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+          <section className={styles.welcomeCard}>
+            <img className={styles.welcomeLogo} src="/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg" alt="" />
             <span className={styles.kicker}>WELCOME TO NIGHTERS</span>
-            <h2 id="permission-title">Make late nights easier</h2>
-            <p>Allow location to show your delivery area and notifications for updates. Your location is looked up with OpenStreetMap.</p>
-            <div className={styles.permissionActions}>
-              <button type="button" onClick={allowPermissions}>Allow location &amp; notifications</button>
-              <button className={styles.laterButton} type="button" onClick={deferPermissions}>Not now</button>
+            <h2 id="welcome-title">Late-night cravings, meet your new favourite stop.</h2>
+            <p>Nighters brings Indore comforting food, cakes and treats for the hours when cravings don’t wait. Pick what sounds good, add your delivery address and we’ll take it from there.</p>
+            <p className={styles.welcomeHint}>Google sign-in may appear automatically if it’s available in your browser. You can browse without signing in.</p>
+            {authMessage && <p className={styles.signInMessage} role="status">{authMessage}</p>}
+            <div className={styles.welcomeActions}>
+              <button type="button" onClick={dismissWelcome}>Explore the menu</button>
+              <button
+                type="button"
+                className={styles.welcomeSecondary}
+                onClick={() => {
+                  dismissWelcome();
+                  setShowAddressSheet(true);
+                }}
+              >
+                Choose delivery location
+              </button>
             </div>
-          </section>
-        </div>
-      )}
-      {showGoogleLogin && !session && (
-        <div className={styles.loginPromptOverlay} role="dialog" aria-modal="true" aria-labelledby="google-login-title">
-          <section className={styles.loginPrompt}>
-            <button type="button" className={styles.loginClose} onClick={closeGoogleLogin} aria-label="Close sign-in prompt">×</button>
-            <span className={styles.kicker}>WELCOME TO NIGHTERS</span>
-            <h2 id="google-login-title">Sign in for faster checkout</h2>
-            <p>Track orders, save your details and get live delivery updates.</p>
-            <GoogleLogin supabase={supabase} onMessage={setAuthMessage} redirectTo={`${typeof window !== "undefined" ? window.location.origin : ""}/login?next=%2F`} />
-            {authMessage && <p role="status">{authMessage}</p>}
-            <button type="button" className={styles.loginLater} onClick={closeGoogleLogin}>Maybe later</button>
           </section>
         </div>
       )}
@@ -790,12 +945,25 @@ function ProductCard({ item, line, artIndex, isAdmin, onDetail, onEdit, onChange
   const [imageError, setImageError] = useState(false);
   const categoryIndex = artIndex % FOOD_ART.length;
   const price = item.quoteOnly ? "Price on request" : `₹${item.price}`;
+  const declaredVeg = item.isVeg ?? item.is_veg ?? item.vegetarian;
+  const declaredType = item.foodType ?? item.food_type;
+  const foodType = typeof declaredVeg === "boolean"
+    ? declaredVeg ? "Veg" : "Non-veg"
+    : typeof declaredType === "string" && /^(veg|vegetarian|non.?veg|non.?vegetarian)$/i.test(declaredType)
+      ? /non/i.test(declaredType) ? "Non-veg" : "Veg"
+      : null;
+  const unavailable = item.active === false;
   return (
-    <article className={styles.foodCard} data-flight-origin>
+    <article className={`${styles.foodCard} ${unavailable ? styles.unavailableFood : ""}`} data-flight-origin>
       <button className={`${styles.foodArt} ${styles[`tone${categoryIndex % 6}`]}`} type="button" onClick={onDetail} aria-label={`View ${item.name} details`}>
         {item.imageUrl && !imageError
           ? <img className={styles.foodImage} src={item.imageUrl} alt="" loading="lazy" data-flight-image onError={() => setImageError(true)} />
           : <span className={styles.foodEmoji} aria-hidden="true" data-flight-image>{FOOD_ART[categoryIndex] || "🎂"}</span>}
+        {foodType && (
+          <span className={`${styles.foodType} ${foodType === "Veg" ? styles.vegType : styles.nonVegType}`} aria-label={foodType}>
+            <i aria-hidden="true" />{foodType}
+          </span>
+        )}
         <span className={styles.foodCategory}>{itemCategory(item)}</span>
       </button>
       <div className={styles.foodCardBody}>
@@ -803,16 +971,18 @@ function ProductCard({ item, line, artIndex, isAdmin, onDetail, onEdit, onChange
         {item.description && <p className={styles.foodSummary}>{item.description}</p>}
         <div className={`${styles.foodCardFooter} ${item.quoteOnly ? styles.quoteFooter : ""}`}>
           <span className={styles.foodPrice}>{price}</span>
-          {item.quoteOnly ? (
-            <button className={styles.addButton} type="button" onClick={onEnquire}>Enquire</button>
-          ) : line ? (
+          {line ? (
             <div className={styles.quantity}>
               <button type="button" onClick={(event) => onChange(-1, event.currentTarget)} aria-label={`Remove one ${item.name}`}>−</button>
               <span>{line.quantity}</span>
-              <button type="button" onClick={(event) => onChange(1, event.currentTarget)} disabled={line.quantity >= 50} aria-label={`Add one ${item.name}`}>+</button>
+              <button type="button" onClick={(event) => onChange(1, event.currentTarget)} disabled={line.quantity >= 50 || unavailable} aria-label={`Add one ${item.name}`}>+</button>
             </div>
+          ) : unavailable ? (
+            <span className={styles.unavailableBadge}>Unavailable</span>
+          ) : item.quoteOnly ? (
+            <button className={styles.addButton} type="button" onClick={onEnquire}>Enquire</button>
           ) : (
-            <button className={styles.addButton} type="button" onClick={(event) => onChange(1, event.currentTarget)}>Add</button>
+            <button className={styles.addButton} type="button" onClick={(event) => onChange(1, event.currentTarget)} disabled={unavailable}>ADD</button>
           )}
         </div>
         {isAdmin && <button className={styles.adminMenuEdit} type="button" onClick={onEdit}>Edit price &amp; photo</button>}

@@ -21,9 +21,16 @@ export default function LoginPanel() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [oneTapEnabled, setOneTapEnabled] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(() => typeof window !== "undefined" &&
+    new URLSearchParams(window.location.hash.slice(1)).get("type") === "recovery");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
 
   useEffect(() => {
     const next = getReturnPath();
+    const isRecoveryRedirect = new URLSearchParams(window.location.hash.slice(1)).get("type") === "recovery";
     setReturnPath(next);
 
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -38,17 +45,23 @@ export default function LoginPanel() {
     client.auth.getSession().then(({ data, error }) => {
       if (error) {
         setMessage("Could not check your sign-in session.");
-        setOneTapEnabled(true);
+        setOneTapEnabled(!isRecoveryRedirect);
         return;
       }
-      if (data.session) {
+      if (isRecoveryRedirect) {
+        setRecoveryMode(true);
+        setOneTapEnabled(false);
+      } else if (data.session) {
         router.replace(landingPathForSession(data.session, next));
       } else {
         setOneTapEnabled(true);
       }
     });
-    const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
-      if (session) {
+    const { data: listener } = client.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" || isRecoveryRedirect) {
+        setRecoveryMode(true);
+        setOneTapEnabled(false);
+      } else if (session) {
         setOneTapEnabled(false);
         router.replace(landingPathForSession(session, next));
       }
@@ -71,26 +84,119 @@ export default function LoginPanel() {
     setBusy(false);
   }
 
+  async function updatePassword(event) {
+    event.preventDefault();
+    if (!supabase || recoveryBusy) return;
+    if (newPassword.length < 6) {
+      setMessage("Use a password with at least 6 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setMessage("The passwords do not match.");
+      return;
+    }
+
+    setRecoveryBusy(true);
+    setMessage("");
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+      setNewPassword("");
+      setConfirmPassword("");
+      if (data.session) {
+        router.replace(landingPathForSession(data.session, returnPath));
+      } else {
+        setRecoveryMode(false);
+        setMessage("Password updated. Sign in with your new password.");
+      }
+    } catch (error) {
+      setMessage(error.message || "Could not update your password.");
+    } finally {
+      setRecoveryBusy(false);
+    }
+  }
+
   return (
-    <main className="portal loginPage">
-      <GoogleOneTap supabase={supabase} enabled={oneTapEnabled} onMessage={setMessage} />
+    <main className="portal loginPage customerTheme">
+      <GoogleOneTap supabase={supabase} enabled={oneTapEnabled && !recoveryMode} onMessage={setMessage} />
       <section className="portal-card loginCard">
-        <span className="loginEyebrow">WELCOME TO NIGHTERS</span>
-        <h1>Sign in</h1>
-        <p>Sign in to continue. We’ll take you back to where you left off.</p>
-        <GoogleLogin
-          supabase={supabase}
-          onMessage={setMessage}
-          redirectTo={typeof window !== "undefined"
-            ? `${window.location.origin}/login?next=${encodeURIComponent(returnPath)}`
-            : undefined}
-        />
-        <div className="loginDivider"><span>or</span></div>
-        <PasswordLogin supabase={supabase} onMessage={setMessage} />
-        <form className="portal-form loginMagicLink" onSubmit={sendSignInLink}>
-          <input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Email for a sign-in link" aria-label="Email for a sign-in link" />
-          <button type="submit" disabled={busy || !supabase}>{busy ? "Sending…" : "Send sign-in link"}</button>
-        </form>
+        <div className="loginBrand">
+          <img src="/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg" alt="" />
+          <span className="loginEyebrow">WELCOME TO NIGHTERS</span>
+        </div>
+        {recoveryMode ? (
+          <>
+            <h1>Set a new password</h1>
+            <p>Choose a new password for your Nighters account.</p>
+            <form className="portal-form recoveryForm" onSubmit={updatePassword}>
+              <div className="customerPasswordField">
+                <input
+                  type={showNewPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  minLength={6}
+                  required
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  placeholder="New password"
+                  aria-label="New password"
+                />
+                <button
+                  type="button"
+                  className="passwordVisibilityButton"
+                  onClick={() => setShowNewPassword((visible) => !visible)}
+                  aria-label={showNewPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showNewPassword}
+                >
+                  {showNewPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+              <input
+                type={showNewPassword ? "text" : "password"}
+                autoComplete="new-password"
+                minLength={6}
+                required
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                placeholder="Confirm new password"
+                aria-label="Confirm new password"
+              />
+              <button type="submit" disabled={recoveryBusy || !supabase}>
+                {recoveryBusy ? "Updating…" : "Update password"}
+              </button>
+            </form>
+          </>
+        ) : (
+          <>
+            <h1>Sign in or create an account</h1>
+            <p>Choose your Google account when prompted, or sign in with your email or mobile number.</p>
+            <GoogleLogin
+              supabase={supabase}
+              onMessage={setMessage}
+              redirectTo={typeof window !== "undefined"
+                ? `${window.location.origin}/login?next=${encodeURIComponent(returnPath)}`
+                : undefined}
+            />
+            <div className="loginDivider"><span>or use email or mobile</span></div>
+            <PasswordLogin
+              supabase={supabase}
+              onMessage={setMessage}
+              customerMode
+              redirectTo={typeof window !== "undefined"
+                ? `${window.location.origin}/login?next=${encodeURIComponent(returnPath)}`
+                : undefined}
+            />
+            <details className="loginMagicLink">
+              <summary>Prefer a secure email link?</summary>
+              <form className="portal-form" onSubmit={sendSignInLink}>
+                <input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Email for a sign-in link" aria-label="Email for a sign-in link" />
+                <button type="submit" disabled={busy || !supabase}>{busy ? "Sending…" : "Send sign-in link"}</button>
+              </form>
+            </details>
+          </>
+        )}
         {message && <p role="status" className="portal-muted">{message}</p>}
       </section>
     </main>

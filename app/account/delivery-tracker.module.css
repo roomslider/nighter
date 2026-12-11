@@ -22,31 +22,6 @@
   transition: height .25s ease;
 }
 
-.compact .mapFrame.expanded {
-  height: min(50svh, 440px);
-}
-
-.mapToggle {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 1001;
-  min-height: 38px;
-  padding: 8px 11px;
-  border: 1px solid #5b6571;
-  border-radius: 9px;
-  background: rgb(17 22 29 / 92%);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 750;
-  cursor: pointer;
-}
-
-.mapToggle:focus-visible {
-  outline: 2px solid var(--orange);
-  outline-offset: 2px;
-}
-
 .status {
   display: grid;
   gap: 3px;
@@ -62,6 +37,135 @@
   color: var(--text);
   text-transform: capitalize;
 }
+
+.immersive {
+  position: static;
+  margin: 0;
+}
+
+.immersive .mapFrame {
+  position: fixed;
+  z-index: 0;
+  top: 0;
+  right: 0;
+  left: 0;
+  width: 100vw;
+  height: 57svh;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0 0 24px 24px;
+  background: #101a21;
+  transition: height .32s ease, border-radius .32s ease;
+}
+
+.immersive .mapFrame.mapCollapsed {
+  top: max(68px, calc(env(safe-area-inset-top, 0px) + 58px));
+  right: 12px;
+  left: auto;
+  width: min(42vw, 210px);
+  height: 118px;
+  border: 1px solid #ffffff28;
+  border-radius: 14px;
+  box-shadow: 0 12px 28px rgb(0 0 0 / 32%);
+}
+
+.immersive .status {
+  position: relative;
+  z-index: 2;
+  padding: 12px 13px;
+  border: 1px solid var(--customer-border);
+  border-radius: 13px;
+  background: var(--customer-raised);
+  color: var(--customer-muted);
+  font-size: 12px;
+}
+
+.immersive .status strong {
+  color: var(--customer-text);
+}
+
+.immersive.compact .status { display: none; }
+
+.etaCard {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0 0 14px;
+  padding: 14px 15px;
+  border: 1px solid var(--customer-border);
+  border-radius: 16px;
+  background: linear-gradient(110deg, #1a2a32, #14212a);
+}
+
+.etaEyebrow { color: var(--customer-muted); font-size: 10px; font-weight: 850; letter-spacing: .1em; }
+.etaValue { grid-column: 2; grid-row: 1 / span 2; color: var(--customer-accent-strong); font-size: 25px; line-height: 1; white-space: nowrap; }
+.etaCard small { grid-column: 1; color: var(--customer-muted); font-size: 11px; }
+.etaCollapsed {
+  position: fixed;
+  z-index: 4;
+  top: max(68px, calc(env(safe-area-inset-top, 0px) + 58px));
+  left: 12px;
+  width: calc(58vw - 18px);
+  min-height: 118px;
+  margin: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 6px;
+  border-radius: 14px;
+}
+.etaCollapsed .etaValue {
+  grid-column: 1;
+  grid-row: auto;
+  font-size: 28px;
+}
+.etaCollapsed small { grid-column: 1; }
+
+.riderCard {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 11px;
+  border: 1px solid var(--customer-border);
+  border-radius: 15px;
+  background: var(--customer-raised);
+}
+.riderAvatar {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--customer-accent);
+  color: #241608;
+  font-size: 15px;
+  font-weight: 900;
+}
+.riderIdentity { display: grid; min-width: 0; gap: 3px; }
+.riderIdentity small { color: var(--customer-muted); font-size: 10px; }
+.riderIdentity strong { overflow: hidden; color: var(--customer-text); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.riderCall {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 11px;
+  border: 1px solid var(--customer-accent);
+  border-radius: 12px;
+  background: var(--customer-surface);
+  color: var(--customer-accent-strong) !important;
+  font-size: 12px;
+  font-weight: 850;
+  text-decoration: none;
+}
+.riderCall svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.riderCallDisabled { color: var(--customer-muted); font-size: 10px; }
 
 @media (prefers-reduced-motion: reduce) {
   .compact .mapFrame {

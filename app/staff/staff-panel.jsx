@@ -52,6 +52,8 @@ export default function StaffPanel({ role }) {
   const [offers, setOffers] = useState([]);
   const [riderHistory, setRiderHistory] = useState([]);
   const [shiftActive, setShiftActive] = useState(false);
+  const [kitchenSoundEnabled, setKitchenSoundEnabled] = useState(false);
+  const [kitchenPushEnabled, setKitchenPushEnabled] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [clock, setClock] = useState(Date.now());
   const watchIds = useRef(new Map());
@@ -231,23 +233,24 @@ export default function StaffPanel({ role }) {
     if (error) setMessage(error.message);
   }
 
-  function playAlert() {
+  async function playAlert() {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext) return false;
     try {
       alertAudio.current ||= new AudioContext();
-      if (alertAudio.current.state === "suspended") alertAudio.current.resume();
+      if (alertAudio.current.state === "suspended") await alertAudio.current.resume();
       const oscillator = alertAudio.current.createOscillator();
       const gain = alertAudio.current.createGain();
       oscillator.type = "sine";
       oscillator.frequency.value = 880;
+      const startAt = alertAudio.current.currentTime + 0.02;
       gain.gain.setValueAtTime(0.001, alertAudio.current.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.12, alertAudio.current.currentTime + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, alertAudio.current.currentTime + 0.35);
+      gain.gain.exponentialRampToValueAtTime(0.12, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.35);
       oscillator.connect(gain);
       gain.connect(alertAudio.current.destination);
-      oscillator.start();
-      oscillator.stop(alertAudio.current.currentTime + 0.36);
+      oscillator.start(startAt);
+      oscillator.stop(startAt + 0.36);
       return true;
     } catch {
       return false;
@@ -280,23 +283,41 @@ export default function StaffPanel({ role }) {
     return "Push notifications are enabled.";
   }
 
+  async function enableKitchenAlerts() {
+    setBusy(true);
+    setMessage("");
+    const pushPromise = enablePushNotifications();
+    const soundPromise = playAlert();
+    try {
+      const [pushMessage, soundAvailable] = await Promise.all([pushPromise, soundPromise]);
+      const pushEnabled = pushMessage === "Push notifications are enabled.";
+      setKitchenPushEnabled(pushEnabled);
+      setKitchenSoundEnabled(soundAvailable);
+      setMessage([
+        soundAvailable ? "" : "Sound is unavailable in this browser.",
+        pushEnabled ? "" : pushMessage
+      ].filter(Boolean).join(" "));
+    } catch (error) {
+      setKitchenPushEnabled(false);
+      setKitchenSoundEnabled(await soundPromise);
+      setMessage(error.message || "Could not enable kitchen alerts.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function startShift() {
     setBusy(true);
     setMessage("");
-    const soundAvailable = playAlert();
+    const pushPromise = enablePushNotifications();
+    const soundPromise = playAlert();
     let pushMessage = "";
     try {
-      pushMessage = await enablePushNotifications();
+      pushMessage = await pushPromise;
     } catch (error) {
       pushMessage = error.message || "Push notifications could not be enabled.";
     }
-
-    if (isKitchen) {
-      setShiftActive(true);
-      setMessage(pushMessage && pushMessage !== "Push notifications are enabled." ? pushMessage : "");
-      setBusy(false);
-      return;
-    }
+    const soundAvailable = await soundPromise;
 
     if (!navigator.geolocation) {
       setMessage("Location is unavailable; allow device location to start a rider shift.");
@@ -376,18 +397,24 @@ export default function StaffPanel({ role }) {
     setInstallPrompt(null);
   }
 
-  kitchenOrdersRef.current = orders.filter((order) => order.status === "placed");
+  const pendingKitchenOrders = isKitchen
+    ? orders.filter((order) => order.status === "placed")
+    : [];
+  kitchenOrdersRef.current = pendingKitchenOrders;
   riderOffersRef.current = offers;
 
   useEffect(() => {
-    if (!shiftActive && (isKitchen || !offers.length)) return undefined;
+    if (isKitchen
+      ? !kitchenSoundEnabled || !pendingKitchenOrders.length
+      : !shiftActive || !offers.length) return undefined;
     const timer = window.setInterval(() => {
-      if (!document.hidden && (isKitchen ? kitchenOrdersRef.current.length : riderOffersRef.current.length)) {
-        playAlert();
+      const hasAlerts = isKitchen ? kitchenOrdersRef.current.length : riderOffersRef.current.length;
+      if (!document.hidden && hasAlerts) {
+        void playAlert();
       }
-    }, 10000);
+    }, isKitchen ? 3000 : 10000);
     return () => window.clearInterval(timer);
-  }, [shiftActive, isKitchen, offers.length]);
+  }, [shiftActive, isKitchen, kitchenSoundEnabled, pendingKitchenOrders.length, offers.length]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return undefined;
@@ -402,14 +429,22 @@ export default function StaffPanel({ role }) {
   }, []);
 
   useEffect(() => {
-    if ((!shiftActive && (isKitchen || !offers.length)) ||
+    if ((isKitchen ? !kitchenSoundEnabled : !shiftActive || !offers.length) ||
         typeof Notification === "undefined" ||
         !("serviceWorker" in navigator) ||
         Notification.permission !== "granted") return undefined;
     const pending = isKitchen
-      ? kitchenOrdersRef.current.map((order) => ({ id: order.id, title: "New kitchen order", body: `Order ${order.order_number}` }))
-      : riderOffersRef.current.map((offer) => ({ id: offer.id, title: "New delivery offer", body: `Order ${offer.order.order_number}` }));
-    const activeIds = new Set(pending.map((item) => item.id));
+      ? kitchenOrdersRef.current.map((order) => ({
+          tag: `kitchen-order-${order.id}`,
+          title: "New kitchen order",
+          body: `Order ${order.order_number}`
+        }))
+      : riderOffersRef.current.map((offer) => ({
+          tag: `rider-offer-${offer.id}`,
+          title: "New delivery offer",
+          body: `Order ${offer.order.order_number}`
+        }));
+    const activeIds = new Set(pending.map((item) => item.tag));
     let active = true;
     const syncNotifications = async () => {
       try {
@@ -422,16 +457,16 @@ export default function StaffPanel({ role }) {
           notifications.forEach((notification) => notification.close());
         }
         for (const item of pending) {
-          if (!active || notifiedIds.current.has(item.id)) continue;
-          notifiedIds.current.add(item.id);
+          if (!active || notifiedIds.current.has(item.tag)) continue;
+          notifiedIds.current.add(item.tag);
           try {
             await registration.showNotification(item.title, {
               body: item.body,
-              tag: item.id,
+              tag: item.tag,
               requireInteraction: true
             });
           } catch (error) {
-            notifiedIds.current.delete(item.id);
+            notifiedIds.current.delete(item.tag);
             console.error("Could not display a staff notification:", error.message);
             setMessage("Could not display a staff notification. Check browser notification permission.");
           }
@@ -443,7 +478,7 @@ export default function StaffPanel({ role }) {
     };
     syncNotifications();
     return () => { active = false; };
-  }, [shiftActive, orders, offers, isKitchen]);
+  }, [shiftActive, orders, offers, isKitchen, kitchenSoundEnabled]);
 
   useEffect(() => {
     if (!shiftActive || !navigator.wakeLock?.request) return undefined;
@@ -584,18 +619,13 @@ export default function StaffPanel({ role }) {
           <h1>{pageTitle}</h1>
           {isAuthorized && (
             <section className="portal-card kitchen-presence">
-              <span>{shiftActive ? "Online" : "Offline"}</span>
-              <button
-                type="button"
-                className="kitchen-toggle"
-                role="switch"
-                aria-checked={shiftActive}
-                aria-label={`Kitchen ${shiftActive ? "online" : "offline"}`}
-                disabled={busy}
-                onClick={shiftActive ? endShift : startShift}
-              >
-                <span />
-              </button>
+              <span>{kitchenSoundEnabled && kitchenPushEnabled ? "Alerts enabled" : "Kitchen alerts"}</span>
+              {(!kitchenSoundEnabled || !kitchenPushEnabled) && (
+                <button type="button" disabled={busy} onClick={enableKitchenAlerts}>
+                  {busy ? "Enabling…" : "Enable alerts"}
+                </button>
+              )}
+              <button type="button" className="rider-sign-out" onClick={signOut}>Sign out</button>
             </section>
           )}
         </header>
@@ -623,6 +653,13 @@ export default function StaffPanel({ role }) {
             )}
           </header>
         </>
+      )}
+      {isKitchen && isAuthorized && pendingKitchenOrders.length > 0 && (
+        <aside className="kitchen-order-alert" role="alert" aria-live="assertive">
+          <strong>{pendingKitchenOrders.length === 1 ? "New order waiting" : `${pendingKitchenOrders.length} orders waiting`}</strong>
+          <span>{pendingKitchenOrders[0].order_number}</span>
+          <a href={`#kitchen-order-${pendingKitchenOrders[0].id}`}>Open order</a>
+        </aside>
       )}
       {!authReady ? <p>Loading account…</p> : !session ? (
         <section className="portal-card">
@@ -667,7 +704,11 @@ export default function StaffPanel({ role }) {
                       <span>{columnOrders.length}</span>
                     </header>
                     {columnOrders.length ? columnOrders.map((order) => (
-                      <article className="portal-card portal-kitchen-order" key={order.id}>
+                      <article
+                        className="portal-card portal-kitchen-order"
+                        id={`kitchen-order-${order.id}`}
+                        key={order.id}
+                      >
                         <div className="portal-kitchen-order-meta">
                           <h3>{order.order_number}</h3>
                           <span>{elapsedTime(order.created_at, clock)}</span>

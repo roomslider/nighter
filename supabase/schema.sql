@@ -939,6 +939,16 @@ begin
 end $$;
 
 -- Phase 5 additive support for admin-managed coupons and checkout discounts. Apply after Phase 4.
+create table if not exists public.app_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_by uuid references auth.users(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.app_settings enable row level security;
+grant all on table public.app_settings to service_role;
+
 create table if not exists public.coupons (
   code text primary key check (code ~ '^[A-Z0-9-]{3,32}$'),
   discount_type text not null check (discount_type in ('fixed', 'percent')),

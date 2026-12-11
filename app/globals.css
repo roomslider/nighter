@@ -8,6 +8,33 @@
   --purple: #9850ff;
 }
 
+.customerTheme {
+  --customer-bg: #09131b;
+  --customer-surface: #101d27;
+  --customer-raised: #172833;
+  --customer-border: #293d49;
+  --customer-text: #f3f7f8;
+  --customer-muted: #a6b8c0;
+  --customer-accent: #ffa43a;
+  --customer-accent-strong: #ffc15e;
+  --customer-success: #83d8aa;
+  --customer-error: #ff8989;
+  --customer-shadow: 0 12px 32px rgb(0 0 0 / 28%);
+  --customer-radius: 16px;
+  color: var(--customer-text);
+}
+
+.customerTheme .portal-card {
+  border-color: var(--customer-border);
+  background: var(--customer-surface);
+  box-shadow: var(--customer-shadow);
+}
+
+.customerTheme .portal-row {
+  border-color: var(--customer-border);
+  background: var(--customer-raised);
+}
+
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--night); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
 .nighters-map { width: 100%; min-height: 300px; height: min(48vh, 430px); border-radius: 14px; z-index: 0; background: #10151b; }
@@ -33,6 +60,9 @@ button, input, textarea, select { font: inherit; }
 .portal button:disabled { opacity: .55; cursor: not-allowed; }
 .portal-kitchen-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .portal-kitchen-header h1 { margin: 0; }
+.kitchen-order-alert { position: fixed; z-index: 1200; top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); display: grid; gap: 3px; width: min(300px, calc(100vw - 24px)); padding: 12px 14px; border: 1px solid var(--orange); border-radius: 14px; background: #241a10; color: var(--text); box-shadow: 0 8px 28px rgb(0 0 0 / 45%); }
+.kitchen-order-alert strong { color: #ffc078; }
+.kitchen-order-alert a { font-weight: 750; }
 .kitchen-presence { display: flex; align-items: center; justify-content: flex-start; gap: 12px; margin: 0; padding: 8px 12px; }
 .kitchen-presence > span { min-width: 62px; font-size: 16px; font-weight: 800; }
 .rider-presence { flex-wrap: nowrap; }
@@ -203,3 +233,231 @@ button, input, textarea, select { font: inherit; }
   .admin-menu-controls label { grid-column: 1; }
   .admin-menu-controls button { grid-column: 2; grid-row: 1 / span 2; }
 }
+
+.customerTheme.portal {
+  color: var(--customer-text);
+}
+.customerTheme.portal h1,
+.customerTheme.portal h2,
+.customerTheme.portal h3 {
+  color: var(--customer-text);
+}
+.customerTheme.portal a { color: var(--customer-accent-strong); }
+.customerTheme.portal .portal-card,
+.customerTheme.portal .portal-row {
+  border-color: var(--customer-border);
+  background: var(--customer-surface);
+  color: var(--customer-text);
+  box-shadow: var(--customer-shadow);
+}
+.customerTheme.portal .portal-muted,
+.customerTheme.portal .portal-row small { color: var(--customer-muted); }
+.customerTheme.portal .portal-error { color: var(--customer-error); }
+.customerTheme.portal .portal-success { color: var(--customer-success); }
+.customerTheme.portal button:not(.googleLogin) {
+  border-color: var(--customer-border);
+  background: var(--customer-accent);
+  color: #241608;
+}
+.customerTheme.portal button:disabled { opacity: .58; }
+.customerTheme.portal .portal-form input:not([type="checkbox"]),
+.customerTheme.portal .portal-form textarea,
+.customerTheme.portal .portal-form select,
+.customerTheme.portal select,
+.customerTheme.portal .portal-review textarea {
+  border-color: var(--customer-border);
+  background: var(--customer-raised);
+  color: var(--customer-text);
+}
+.customerTheme.portal .portal-form input[type="checkbox"],
+.customerTheme.portal .portal-form input[type="radio"] { accent-color: var(--customer-accent); }
+.customerTheme.portal .portal-order-chat-message { background: var(--customer-raised); }
+.customerTheme.portal .portal-order-timeline li:not(:last-child)::before { background: var(--customer-border); }
+.customerTheme.portal .portal-order-timeline-dot { border-color: var(--customer-accent); background: var(--customer-surface); }
+.customerTheme.portal .loginEyebrow,
+.customerTheme.portal .portal-kicker { color: var(--customer-accent-strong); }
+.customerTheme.portal .loginDivider::before,
+.customerTheme.portal .loginDivider::after { background: var(--customer-border); }
+.customerTheme.portal .loginMagicLink button,
+.customerTheme.portal .portal-form button,
+.customerTheme.portal .googleLogin {
+  background: var(--customer-accent);
+  color: #241608;
+}
+.customerTheme.portal .profilePage .hero {
+  border-color: var(--customer-border);
+  background: linear-gradient(120deg, #253524, var(--customer-surface) 75%);
+}
+.customerTheme.portal .profilePage .kicker { color: var(--customer-accent-strong); }
+.customerTheme.portal .profilePage .orderLinks a {
+  border-color: var(--customer-border);
+  background: var(--customer-raised);
+  color: var(--customer-accent-strong);
+}
+.customerTheme.portal .profilePage .addressCard {
+  border-color: var(--customer-border);
+  background: var(--customer-raised);
+}
+.customerTheme.portal .profilePage .addressCard > button {
+  background: transparent;
+  color: var(--customer-text);
+}
+.customerTheme.portal .profilePage .profileMessage { border-color: var(--customer-border); background: var(--customer-surface); }
+.customerTheme.portal .profilePage input:focus,
+.customerTheme.portal .profilePage select:focus { border-color: var(--customer-accent); outline-color: color-mix(in srgb, var(--customer-accent) 25%, transparent); }
+.ordersPage { max-width: 900px; }
+.customerPageHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.customerPageHeader h1 { margin: 3px 0 0 !important; }
+.customerPageHeader .portal-kicker { color: var(--customer-accent-strong); font-size: 10px; font-weight: 850; letter-spacing: .12em; }
+.portal-homeLink {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  padding: 8px 13px;
+  border: 1px solid var(--customer-border);
+  border-radius: 12px;
+  background: var(--customer-surface);
+  color: var(--customer-text) !important;
+  font-size: 13px;
+  font-weight: 750;
+  text-decoration: none;
+}
+.portal-order-card { display: grid; align-content: start; gap: 8px; }
+.portal-order-card p { margin: 0; }
+.portal-order-card-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.portal-order-card-heading > strong { color: var(--customer-text); }
+.portal-order-date { font-size: 11px; }
+.portal-status-chip {
+  display: inline-flex;
+  min-height: 27px;
+  align-items: center;
+  padding: 4px 9px;
+  border: 1px solid var(--customer-border);
+  border-radius: 99px;
+  background: var(--customer-raised);
+  color: var(--customer-muted);
+  font-size: 10px;
+  font-weight: 850;
+}
+.portal-status-delivered { border-color: color-mix(in srgb, var(--customer-success) 40%, var(--customer-border)); color: var(--customer-success); }
+.portal-status-rejected, .portal-status-cancelled { border-color: color-mix(in srgb, var(--customer-error) 40%, var(--customer-border)); color: var(--customer-error); }
+.portal-reorder-button {
+  min-height: 44px;
+  justify-self: start;
+  padding: 9px 16px !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: var(--customer-accent) !important;
+  color: #241608 !important;
+  font-weight: 850 !important;
+}
+.customerTheme.portal.loginPage { background: var(--customer-bg); }
+.customerTheme.portal .loginCard {
+  padding: clamp(20px, 5vw, 32px);
+  border-color: var(--customer-border);
+  border-radius: 22px;
+  background: linear-gradient(155deg, var(--customer-surface), #0d1820);
+}
+.loginBrand { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.loginBrand img { width: 38px; height: 38px; border: 1px solid var(--customer-border); border-radius: 12px; object-fit: cover; }
+.customerTheme.portal .loginCard h1 { margin: 4px 0 7px; color: var(--customer-text); font-size: clamp(24px, 6vw, 30px); }
+.customerTheme.portal .loginCard > p { color: var(--customer-muted); line-height: 1.5; }
+.customerTheme.portal .loginCard .googleLogin {
+  min-height: 50px;
+  border: 1px solid #d7cedd !important;
+  background: #fff !important;
+  color: #3c3342 !important;
+}
+.customerPasswordForm {
+  display: grid;
+  gap: 10px;
+}
+.customerTheme.portal .customerPasswordForm input:not([type="checkbox"]),
+.customerTheme.portal .recoveryForm input:not([type="checkbox"]) {
+  width: 100%;
+  min-height: 48px;
+  flex: none;
+  padding: 11px 13px;
+  border: 1px solid var(--customer-border);
+  border-radius: 12px;
+  background: var(--customer-raised);
+  color: var(--customer-text);
+  font-size: 15px;
+}
+.customerPasswordField {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) 46px;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--customer-border);
+  border-radius: 12px;
+  background: var(--customer-raised);
+}
+.customerTheme.portal .customerPasswordField input:not([type="checkbox"]) {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.customerPasswordField:focus-within { border-color: var(--customer-accent); outline: 2px solid color-mix(in srgb, var(--customer-accent) 24%, transparent); }
+.customerTheme.portal .customerPasswordField .passwordVisibilityButton {
+  display: grid;
+  min-width: 44px;
+  min-height: 46px;
+  place-items: center;
+  padding: 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--customer-muted);
+}
+.passwordVisibilityButton svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.customerTheme.portal .customerPasswordForm > button,
+.customerTheme.portal .recoveryForm > button[type="submit"] {
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--customer-accent);
+  color: #241608;
+  font-weight: 850;
+}
+.customerPasswordLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.customerTheme.portal .customerPasswordLinks button {
+  min-height: 40px;
+  padding: 5px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--customer-accent-strong);
+  font-size: 12px;
+  font-weight: 750;
+}
+.customerTheme.portal .customerPasswordLinks button:disabled { opacity: .55; }
+.customerTheme.portal .loginMagicLink {
+  margin-top: 12px;
+  border-top: 1px solid var(--customer-border);
+  padding-top: 12px;
+}
+.customerTheme.portal .loginMagicLink summary {
+  min-height: 40px;
+  color: var(--customer-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.customerTheme.portal .loginMagicLink form { margin-top: 8px; }
+.customerTheme.portal .recoveryForm { display: grid; gap: 10px; }
+.customerTheme.portal .recoveryForm .customerPasswordField { width: 100%; }

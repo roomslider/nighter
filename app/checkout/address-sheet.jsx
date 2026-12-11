@@ -6,6 +6,9 @@ import styles from "./checkout.module.css";
 const ADDRESS_TYPES = [
   ["home", "Home"],
   ["work", "Work"],
+  ["college", "College"],
+  ["pg", "PG"],
+  ["hostel", "Hostel"],
   ["other", "Other"]
 ];
 

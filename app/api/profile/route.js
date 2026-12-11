@@ -23,10 +23,16 @@ function normalizePhone(value) {
   return /^[6-9]\d{9}$/.test(local) ? local : "";
 }
 
-function normalizeAddresses(value) {
+function normalizeAddresses(value, defaultFirst = true) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 8) return null;
+  const requestedDefaultIndex = value.findIndex((entry) =>
+    entry && typeof entry === "object" && entry.isDefault === true
+  );
+  const defaultIndex = requestedDefaultIndex >= 0
+    ? requestedDefaultIndex
+    : defaultFirst ? 0 : -1;
   const addresses = [];
-  for (const entry of value) {
+  for (const [index, entry] of value.entries()) {
     if (!entry || typeof entry !== "object") return null;
     const type = clean(entry.type, 20).toLowerCase();
     const label = type === "other" ? clean(entry.label, 40) : ADDRESS_LABELS[type];
@@ -38,9 +44,20 @@ function normalizeAddresses(value) {
     const fullAddress = clean(entry.fullAddress, 500) || address;
     const hasLatitude = entry.latitude != null;
     const hasLongitude = entry.longitude != null;
-    if (!ADDRESS_TYPES.includes(type) || !label || area.length < 2) return null;
+    if (!ADDRESS_TYPES.includes(type) || !label || flatRoom.length < 1 || area.length < 2) return null;
     if (hasLatitude !== hasLongitude) return null;
-    const normalized = { type, label, house: flatRoom, flatRoom, floor, area, landmark, address, fullAddress };
+    const normalized = {
+      type,
+      label,
+      house: flatRoom,
+      flatRoom,
+      floor,
+      area,
+      landmark,
+      address,
+      fullAddress,
+      isDefault: index === defaultIndex
+    };
     if (hasLatitude) {
       if (typeof entry.latitude !== "number" || !Number.isFinite(entry.latitude) ||
           entry.latitude < -90 || entry.latitude > 90 ||
@@ -95,7 +112,7 @@ export async function POST(request) {
   const addresses = normalizeAddresses(input.addresses);
   if (fullName.length < 2) return jsonError("Enter your name.", 400);
   if (!phone) return jsonError("Enter a valid 10-digit Indian mobile number.", 400);
-  if (!addresses) return jsonError("Add 1 to 8 valid delivery addresses.", 400);
+  if (!addresses) return jsonError("Add a flat, house, or room number and area for each saved address.", 400);
   if (age !== null && (!Number.isInteger(age) || age < 13 || age > 120)) {
     return jsonError("Enter a valid age.", 400);
   }
@@ -138,7 +155,7 @@ export async function PATCH(request) {
   if (!input || typeof input !== "object") return jsonError("Invalid address data.", 400);
   const fullName = clean(input.fullName, 80);
   const phone = normalizePhone(input.phone);
-  const [address] = normalizeAddresses([input.address]) || [];
+  const [address] = normalizeAddresses([input.address], false) || [];
   if (fullName.length < 2) return jsonError("Enter your name before saving this address.", 400);
   if (!phone) return jsonError("Enter a valid 10-digit Indian mobile number.", 400);
   if (!address) return jsonError("Enter a valid delivery address.", 400);
@@ -152,7 +169,13 @@ export async function PATCH(request) {
       .maybeSingle();
     if (loadError) throw loadError;
 
-    const addresses = Array.isArray(current?.addresses) ? current.addresses : [];
+    const addresses = Array.isArray(current?.addresses)
+      ? current.addresses.map((entry, index) => ({
+        ...entry,
+        isDefault: entry?.isDefault === true ||
+          (!current.addresses.some((candidate) => candidate?.isDefault === true) && index === 0)
+      }))
+      : [];
     const addressKey = (entry) =>
       `${entry.type}:${entry.label}:${entry.house || entry.flatRoom || ""}:${entry.floor || ""}:${entry.area || entry.address}:${entry.landmark || ""}`
         .replace(/\s+/g, " ")
@@ -164,9 +187,22 @@ export async function PATCH(request) {
     }
     const nextAddresses = [...addresses];
     if (existingIndex >= 0) {
-      nextAddresses[existingIndex] = { ...nextAddresses[existingIndex], ...address };
+      nextAddresses[existingIndex] = {
+        ...nextAddresses[existingIndex],
+        ...address,
+        isDefault: nextAddresses[existingIndex].isDefault === true
+      };
     } else {
-      nextAddresses.push(address);
+      nextAddresses.push({ ...address, isDefault: false });
+    }
+    if (!nextAddresses.some((entry) => entry.isDefault)) {
+      nextAddresses[0] = { ...nextAddresses[0], isDefault: true };
+    }
+    const defaultIndex = nextAddresses.findIndex((entry) => entry.isDefault);
+    for (const [index, entry] of nextAddresses.entries()) {
+      if (entry.isDefault !== (index === defaultIndex)) {
+        nextAddresses[index] = { ...entry, isDefault: index === defaultIndex };
+      }
     }
 
     const profileValues = {

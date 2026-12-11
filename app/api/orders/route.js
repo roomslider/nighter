@@ -5,13 +5,14 @@ import { jsonError, readJson } from "../../../lib/http.js";
 import { getSupabaseAdmin } from "../../../lib/supabase-admin.js";
 import { isWhatsAppConfigured, notifyRestaurant } from "../../../lib/whatsapp.js";
 import { notifyCustomerOrderStatusSafely } from "../../../lib/customer-push.js";
+import { notifyPendingKitchenOrders } from "../../../lib/kitchen-notifications.js";
 import { deliveryFeeForSubtotal } from "../../../lib/order-pricing.js";
 import { couponDiscountInr, isCouponActive, normalizeCouponCode } from "../../../lib/coupons.js";
 import { workflowStatus } from "../../../lib/order-workflow.js";
+import { MINIMUM_ORDER_TOTAL_INR } from "../../../lib/order-pricing.js";
 
 export const runtime = "nodejs";
 
-const MINIMUM_TOTAL_INR = 150;
 const ADDON_PRICE_INR = 19;
 
 function cleanString(value, maxLength) {
@@ -182,9 +183,25 @@ export async function POST(request) {
   }
   const subtotal = grossSubtotal - discount;
   const total = subtotal + deliveryFee;
-  if (total < MINIMUM_TOTAL_INR) {
-    return jsonError("The minimum order total is ₹150 including delivery.", 422, {
-      amountToMinimum: MINIMUM_TOTAL_INR - total,
+  let minimumTotalInr = MINIMUM_ORDER_TOTAL_INR;
+  try {
+    const { data: setting, error: settingError } = await getSupabaseAdmin()
+      .from("app_settings")
+      .select("value")
+      .eq("key", "minimum_order_total")
+      .maybeSingle();
+    if (!settingError) {
+      const configuredMinimum = Number(setting?.value);
+      if (Number.isInteger(configuredMinimum) && configuredMinimum >= 0) {
+        minimumTotalInr = configuredMinimum;
+      }
+    }
+  } catch {
+    // Fall back to the configured default when settings storage is unavailable.
+  }
+  if (total < minimumTotalInr) {
+    return jsonError(`The minimum order total is ₹${minimumTotalInr} including delivery.`, 422, {
+      amountToMinimum: minimumTotalInr - total,
       subtotal,
       deliveryFee
     });
@@ -267,6 +284,11 @@ export async function POST(request) {
   if (eventError) console.error("Could not record initial order history:", eventError.message);
   if (paymentMethod === "cod") {
     await notifyCustomerOrderStatusSafely(supabase, user.id, number, "placed");
+    try {
+      await notifyPendingKitchenOrders(supabase);
+    } catch (error) {
+      console.error("Could not notify kitchen about the new order:", error.message);
+    }
   }
 
   let notificationStatus = "pending";

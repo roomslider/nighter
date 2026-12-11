@@ -100,6 +100,7 @@ function RoadRoute({ destination, origin, onDistance, onDuration, onStatus }) {
     const loadRoute = async () => {
       try {
         onStatus("");
+        onDuration?.(null);
         const url = new URL(
           `https://router.project-osrm.org/route/v1/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`
         );
@@ -145,7 +146,8 @@ export default function MapView({
   onPick,
   onDistance,
   onDuration,
-  onRouteStatus
+  onRouteStatus,
+  showFullscreen = true
 }) {
   const selected = mode === "pin" ? destination : null;
   const center = useMemo(() => {
@@ -161,7 +163,7 @@ export default function MapView({
     <MapContainer center={center} zoom={selected || rider || destination ? 14 : 5} scrollWheelZoom className="nighters-map">
       <MapSizeObserver />
       <MapController center={center} />
-      <FullscreenControl />
+      {showFullscreen && <FullscreenControl />}
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

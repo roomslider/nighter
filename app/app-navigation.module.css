@@ -3,15 +3,18 @@
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 8;
+  z-index: 20;
   display: grid;
-  width: min(100%, 480px);
+  width: min(100%, 620px);
   grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 0 auto;
-  padding: 7px 8px calc(7px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid #302b3b;
-  background: #14121aee;
-  backdrop-filter: blur(14px);
+  padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px));
+  border: 1px solid var(--customer-border);
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  background: color-mix(in srgb, var(--customer-surface) 94%, transparent);
+  box-shadow: var(--customer-shadow);
+  backdrop-filter: blur(18px);
 }
 
 .navigationItem {
@@ -19,19 +22,20 @@
   display: grid;
   min-width: 0;
   justify-items: center;
-  gap: 4px;
-  padding: 6px 2px;
+  gap: 3px;
+  padding: 5px 2px;
   border: 0;
   background: transparent;
-  color: #a394aa;
-  font-size: 10px;
+  color: var(--customer-muted);
+  font-size: 11px;
+  font-weight: 650;
   text-decoration: none;
   cursor: pointer;
 }
 
 .navigationItem svg {
-  width: 22px;
-  height: 22px;
+  width: 23px;
+  height: 23px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -42,12 +46,12 @@
 .navigationItem:hover,
 .navigationItem:focus-visible,
 .navigationItem[aria-current="page"] {
-  color: #ffad5c;
+  color: var(--customer-accent-strong);
 }
 
 .navigationItem:focus-visible {
-  outline: 2px solid #ffad5c;
-  outline-offset: 2px;
+  outline: 2px solid var(--customer-accent);
+  outline-offset: 1px;
   border-radius: 8px;
 }
 
@@ -58,8 +62,8 @@
   min-width: 16px;
   padding: 1px 4px;
   border-radius: 999px;
-  background: #ff8a1f;
-  color: #160e1d;
+  background: var(--customer-accent);
+  color: #241608;
   font-size: 9px;
   font-weight: 800;
   text-align: center;

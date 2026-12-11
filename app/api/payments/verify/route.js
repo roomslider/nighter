@@ -4,6 +4,7 @@ import { jsonError, readJson } from "../../../../lib/http.js";
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
 import { isWhatsAppConfigured, notifyRestaurant } from "../../../../lib/whatsapp.js";
 import { notifyCustomerOrderStatusSafely } from "../../../../lib/customer-push.js";
+import { notifyPendingKitchenOrders } from "../../../../lib/kitchen-notifications.js";
 
 export const runtime = "nodejs";
 
@@ -119,6 +120,11 @@ export async function POST(request) {
     order.order_number,
     "placed"
   );
+  try {
+    await notifyPendingKitchenOrders(supabase);
+  } catch (error) {
+    console.error("Could not notify kitchen about the paid order:", error.message);
+  }
 
   let notificationWarning = null;
   if (isWhatsAppConfigured()) {

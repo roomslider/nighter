@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createBrowserClient } from "@supabase/ssr";
+import { useRouter } from "next/navigation";
+import { useCart, useMenu } from "../app-providers";
 import DeliveryTracker from "./delivery-tracker";
 import CurrentOrderTracking from "./current-order-tracking";
 import OrderChat from "../chat/order-chat";
 import OrderReview from "../reviews/order-review";
-import { getOrderUpdateCopy } from "../../lib/order-update-copy.js";
+import { getCompactOrderTimeline, getOrderUpdateCopy } from "../../lib/order-update-copy.js";
 
 const ACTIVE_STATUSES = [
   "pending_payment",
@@ -26,15 +28,28 @@ function pushKeyFromBase64(value) {
   return Uint8Array.from(bytes, (character) => character.charCodeAt(0));
 }
 
-export default function AccountPanel({ view = "history" }) {
+export default function AccountPanel({
+  view = "history",
+  initialOrderId = "",
+  initialNotice = ""
+}) {
+  const router = useRouter();
+  const menu = useMenu();
+  const { cart, setQuantity, toggleAddon } = useCart();
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [orders, setOrders] = useState([]);
   const [ordersReady, setOrdersReady] = useState(false);
   const [message, setMessage] = useState("");
-  const [orderConfirmation, setOrderConfirmation] = useState(null);
+  const [orderConfirmation, setOrderConfirmation] = useState(() => initialOrderId
+    ? { orderId: initialOrderId, notice: initialNotice }
+    : null);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
+  const itemsById = useMemo(
+    () => new Map(menu.flatMap((category) => category.items).map((item) => [String(item.id), item])),
+    [menu]
+  );
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -130,6 +145,50 @@ export default function AccountPanel({ view = "history" }) {
   const currentOrder = orderConfirmation
     ? orders.find((order) => order.id === orderConfirmation.orderId)
     : visibleOrders[0];
+  const confirmedOrder = orderConfirmation
+    ? orders.find((order) => order.id === orderConfirmation.orderId)
+    : null;
+
+  function reorderLines(order) {
+    return (order.items || []).map((line) => {
+      const id = line.menu_item_id || line.id;
+      const addons = Array.isArray(line.addons) ? line.addons : [];
+      return {
+        id: String(id || ""),
+        line,
+        item: itemsById.get(String(id || "")),
+        cheese: addons.some((addon) => addon?.name?.toLowerCase() === "cheese"),
+        paneer: addons.some((addon) => addon?.name?.toLowerCase() === "paneer")
+      };
+    });
+  }
+
+  function canReorder(order) {
+    const items = reorderLines(order);
+    if (!items.length || items.some(({ item, line, cheese, paneer }) =>
+      !item || item.active === false || item.quoteOnly || !Number.isInteger(item.price) ||
+      ((cheese || paneer) && !item.hasAddons) ||
+      !Number.isInteger(line.quantity) || line.quantity < 1
+    )) return false;
+    const addedQuantities = new Map();
+    for (const { id, line } of items) {
+      const next = (addedQuantities.get(id) || cart[id]?.quantity || 0) + line.quantity;
+      if (next > 50) return false;
+      addedQuantities.set(id, next);
+    }
+    return true;
+  }
+
+  function reorder(order) {
+    if (!canReorder(order)) return;
+    for (const { id, line, cheese, paneer } of reorderLines(order)) {
+      const existing = cart[id];
+      setQuantity(id, (existing?.quantity || 0) + line.quantity);
+      if (Boolean(existing?.cheese) !== cheese) toggleAddon(id, "cheese");
+      if (Boolean(existing?.paneer) !== paneer) toggleAddon(id, "paneer");
+    }
+    router.push("/cart");
+  }
 
   async function enableOrderNotifications() {
     if (!session?.access_token) return;
@@ -189,20 +248,25 @@ export default function AccountPanel({ view = "history" }) {
   }
 
   return (
-    <main className="portal">
-      <Link href="/">← Back to Nighters</Link>
-      <h1>{isCurrent ? "Current order" : "Order history"}</h1>
+    <main className="portal customerTheme ordersPage">
+      <header className="customerPageHeader">
+        <div>
+          <span className="portal-kicker">NIGHTERS · INDORE</span>
+          <h1>Order history</h1>
+        </div>
+        <Link className="portal-homeLink" href="/">Home</Link>
+      </header>
       {!session ? (
         <section className="portal-card">
-          <p>Sign in to see your {isCurrent ? "current order" : "order history"}.</p>
-          <Link className="googleLogin" href={`/login?next=${isCurrent ? "%2Fcurrent-order" : "%2Faccount"}`}>Continue to sign in</Link>
+          <p>Sign in to see your order history.</p>
+          <Link className="googleLogin" href="/login?next=%2Faccount">Continue to sign in</Link>
         </section>
       ) : (
         <>
           <section className="portal-card portal-row">
             <div>
               <strong>Order notifications</strong>
-              <p className="portal-muted">Get alerts when your order is placed, being prepared, a rider is assigned, and delivery is complete.</p>
+              <p className="portal-muted">Get alerts for major order updates.</p>
             </div>
             <button disabled={pushBusy || pushEnabled} onClick={enableOrderNotifications}>
               {pushBusy ? "Enabling…" : pushEnabled ? "Enabled on this device" : "Enable notifications"}
@@ -219,12 +283,28 @@ export default function AccountPanel({ view = "history" }) {
           )}
           <section className="portal-list">
             {visibleOrders.length ? visibleOrders.map((order) => (
-              <article className="portal-card" id={`order-${order.id}`} key={order.id}>
-                <strong>{order.order_number}</strong>
-                <p className="portal-muted">{new Date(order.created_at).toLocaleString()} · {getOrderUpdateCopy(order.status).label}</p>
+              <article className="portal-card portal-order-card" id={`order-${order.id}`} key={order.id}>
+                <header className="portal-order-card-heading">
+                  <strong>{order.order_number}</strong>
+                  <span className={`portal-status-chip portal-status-${order.status}`}>
+                    {getOrderUpdateCopy(order.status).label}
+                  </span>
+                </header>
+                <p className="portal-muted portal-order-date">
+                  <time dateTime={order.created_at}>{new Date(order.created_at).toLocaleString()}</time>
+                </p>
                 <p>{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</p>
                 {order.coupon_code && <p className="portal-success">Coupon {order.coupon_code} · saved ₹{order.discount_inr}</p>}
                 <strong>₹{order.total_inr}</strong>
+                {canReorder(order) && (
+                  <button
+                    className="portal-reorder-button"
+                    type="button"
+                    onClick={() => reorder(order)}
+                  >
+                    Reorder
+                  </button>
+                )}
                 {order.rejection_reason && <p className="portal-error">Order rejected: {order.rejection_reason}</p>}
                 {order.refund_status === "pending" && <p className="portal-muted">Your refund is being reviewed and processed manually.</p>}
                 {order.refund_status === "processed" && <p className="portal-success">Your refund has been issued.</p>}
@@ -234,16 +314,14 @@ export default function AccountPanel({ view = "history" }) {
                 )}
                 {order.order_status_events?.length > 0 && (
                   <ol className="portal-order-timeline" aria-label={`Updates for order ${order.order_number}`}>
-                    {[...order.order_status_events]
-                      .sort((left, right) => new Date(left.created_at).getTime() - new Date(right.created_at).getTime())
-                      .map((event, index) => {
-                        const update = getOrderUpdateCopy(event.status);
+                    {getCompactOrderTimeline(order.order_status_events)
+                      .map(({ event, copy }, index) => {
                         return (
                           <li key={`${event.status}-${event.created_at}-${index}`}>
                             <span className="portal-order-timeline-dot" aria-hidden="true" />
                             <div>
-                              <strong>{update.label}</strong>
-                              <p>{update.body}</p>
+                              <strong>{copy.label}</strong>
+                              <p>{copy.body}</p>
                               <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
                             </div>
                           </li>

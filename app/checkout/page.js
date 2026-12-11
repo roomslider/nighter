@@ -1,7 +1,7 @@
-import CheckoutPanel from "./checkout-panel";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Checkout · Nighters" };
+export const metadata = { title: "Your order · Nighters" };
 
 export default function CheckoutPage() {
-  return <CheckoutPanel />;
+  redirect("/cart?checkout=1");
 }

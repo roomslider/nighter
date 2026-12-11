@@ -302,11 +302,15 @@
 
 .addressSummary strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .addressSummary span { display: -webkit-box; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.savedAddressPicker { display: grid; gap: 5px; margin-top: 6px; color: var(--muted); font-size: 11px; font-weight: 750; }
+.savedAddressPicker select { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid #45404e; border-radius: 9px; background: #100f16; color: var(--text); font-size: 13px; }
+.savedAddressPicker select:focus { border-color: var(--orange); outline: 2px solid #ff8a1f33; }
+.savedAddressNotice { margin: 0; color: #ffcf9f; font-size: 12px; }
 .addressForm { display: grid; gap: 11px; margin-top: 14px; }
 .addressTypes { min-width: 0; margin: 0; padding: 0; border: 0; }
 .addressTypes legend, .paymentMethods legend { margin-bottom: 8px; color: var(--muted); font-size: 12px; font-weight: 700; }
-.addressTypes > div { display: flex; gap: 8px; }
-.addressTypes button { min-height: 40px; flex: 1; padding: 8px 10px; border: 1px solid #45404e; border-radius: 10px; background: var(--surface); color: var(--text); font-weight: 700; cursor: pointer; }
+.addressTypes > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.addressTypes button { min-width: 0; min-height: 40px; padding: 8px 6px; border: 1px solid #45404e; border-radius: 10px; background: var(--surface); color: var(--text); font-weight: 700; cursor: pointer; }
 .addressTypes .addressTypeSelected { border-color: var(--orange); background: #241b2a; color: #ffad5c; }
 
 .floatingField { position: relative; display: block; min-width: 0; }
@@ -332,6 +336,9 @@
 .addressTag { padding: 4px 9px; border: 1px solid #553b61; border-radius: 999px; color: #ffad5c; font-size: 11px; font-weight: 800; }
 .deliveryCard p { margin: 2px 0; line-height: 1.45; }
 .deliveryCard small { color: var(--muted); font-size: 12px; }
+.orderContext { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid #302b3b; color: var(--muted); font-size: 12px; }
+.orderContext strong { color: var(--text); }
+.orderContext button { flex: 0 0 auto; padding: 5px 8px; border: 0; background: transparent; color: #ffad5c; font-size: 12px; font-weight: 800; cursor: pointer; }
 .loadingText { color: var(--muted); }
 .emptyCart { padding: 18px; border: 1px solid #302b3b; border-radius: 14px; background: var(--surface); }
 
@@ -426,6 +433,144 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { to { opacity: .45; } }
 @keyframes slideUp { from { transform: translateY(28px); opacity: .6; } to { transform: translateY(0); opacity: 1; } }
+
+.confirmScreen {
+  width: min(100% - 24px, 680px);
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 18px 0 calc(176px + env(safe-area-inset-bottom, 0px));
+  background: var(--customer-bg);
+  color: var(--customer-text);
+}
+.confirmHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.confirmHeader h1 { margin: 2px 0 0; color: var(--customer-text); font-size: 24px; }
+.confirmHeader .kicker { color: var(--customer-accent-strong); }
+.backButton {
+  width: 44px;
+  height: 44px;
+  border-color: var(--customer-border);
+  border-radius: 14px;
+  background: var(--customer-surface);
+  color: var(--customer-text);
+}
+.deliveryCard, .orderItem, .couponBox, .bill {
+  border-color: var(--customer-border);
+  border-radius: var(--customer-radius);
+  background: var(--customer-surface);
+  box-shadow: none;
+}
+.deliveryCard { margin-bottom: 12px; padding: 15px; }
+.deliveryCardTitle button {
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid var(--customer-border);
+  border-radius: 10px;
+  background: var(--customer-raised);
+  color: var(--customer-accent-strong);
+  font-weight: 750;
+}
+.addressTag { color: var(--customer-accent-strong); }
+.deliveryCard p { margin: 8px 0; color: var(--customer-text); font-size: 13px; }
+.deliveryCard small { color: var(--customer-muted); }
+.savedAddressPicker { color: var(--customer-muted); }
+.savedAddressPicker select { border-color: var(--customer-border); background: var(--customer-raised); color: var(--customer-text); }
+.savedAddressNotice { color: var(--customer-accent-strong); }
+.orderItems { gap: 9px; }
+.orderItem { padding: 12px; }
+.orderItemInfo strong { color: var(--customer-text); }
+.orderItemInfo small { color: var(--customer-muted); }
+.orderItemInfo > span { color: var(--customer-text); font-size: 13px; }
+.orderAddons { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.orderAddons button {
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid var(--customer-border);
+  border-radius: 9px;
+  background: var(--customer-raised);
+  color: var(--customer-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.orderAddons .addonSelected { border-color: var(--customer-accent); color: var(--customer-accent-strong); }
+.quantity button { border-color: var(--customer-accent); background: var(--customer-accent); color: #241608; }
+.couponBox, .bill { gap: 10px; margin-top: 12px; padding: 14px; }
+.couponBox > label, .paymentMethods legend { color: var(--customer-muted); font-weight: 750; }
+.couponBox > div { gap: 7px; }
+.couponBox input { min-height: 44px; border-color: var(--customer-border); background: var(--customer-raised); color: var(--customer-text); }
+.couponBox button { min-width: 76px; min-height: 44px; background: var(--customer-accent); color: #241608; }
+.couponBox p { color: var(--customer-muted); }
+.couponApplied {
+  width: fit-content;
+  padding: 6px 9px;
+  border: 1px solid color-mix(in srgb, var(--customer-success) 35%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--customer-success) 12%, transparent);
+  color: var(--customer-success);
+  font-size: 11px;
+  font-weight: 800;
+}
+.bill { margin-bottom: 12px; }
+.bill h2 { color: var(--customer-text); }
+.bill > div { color: var(--customer-muted); }
+.bill > div strong { color: var(--customer-text); }
+.deliveryHint { margin: 0; color: var(--customer-success); font-size: 11px; }
+.bill .grandTotal { border-color: var(--customer-border); color: var(--customer-text); }
+.bill .grandTotal strong { font-size: 17px; }
+.paymentMethods { gap: 8px; margin: 12px 0; }
+.paymentMethods legend { margin-bottom: 4px; }
+.paymentMethods label { min-height: 50px; border-color: var(--customer-border); border-radius: 12px; background: var(--customer-surface); color: var(--customer-text); }
+.paymentMethods input { accent-color: var(--customer-accent); }
+.addMoreLink {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--customer-accent-strong);
+  font-weight: 800;
+  text-decoration: none;
+}
+.confirmScreen .errorText { color: var(--customer-error); }
+.confirmScreen .loadingText { color: var(--customer-muted); }
+.confirmScreen .policyConsent { color: var(--customer-muted); }
+.confirmScreen .policyConsent a { color: var(--customer-accent-strong); }
+.stickyBar {
+  bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  z-index: 18;
+  width: min(calc(100% - 24px), 680px);
+  min-height: 70px;
+  padding: 10px 12px;
+  border: 1px solid var(--customer-accent);
+  border-radius: 16px;
+  background: var(--customer-surface);
+  box-shadow: var(--customer-shadow);
+}
+.stickyBar > span { color: var(--customer-muted); }
+.stickyBar > span strong { color: var(--customer-text); }
+.stickyBar button { min-width: 150px; background: var(--customer-accent); color: #241608; }
+.stickyBar button:disabled { background: #39434a; color: #a0adb2; }
+.confirmScreen .minimum { border-color: var(--customer-border); background: var(--customer-surface); }
+.emptyCart { border-color: var(--customer-border); background: var(--customer-surface); }
+.locationScreen.customerTheme { background: var(--customer-bg); color: var(--customer-text); }
+.locationScreen.customerTheme .locationHeader,
+.locationScreen.customerTheme .locationCard,
+.locationScreen.customerTheme .searchBox {
+  border-color: var(--customer-border);
+  background: var(--customer-surface);
+  color: var(--customer-text);
+}
+.locationScreen.customerTheme .locationHeader h1,
+.locationScreen.customerTheme .locationCard strong { color: var(--customer-text); }
+.locationScreen.customerTheme .locationCard p,
+.locationScreen.customerTheme .cardLabel { color: var(--customer-muted); }
+
+@media (min-width: 700px) {
+  .confirmScreen { padding-top: 26px; }
+  .confirmHeader h1 { font-size: 28px; }
+}
 
 @media (max-height: 680px) {
   .currentLocation { bottom: calc(318px + env(safe-area-inset-bottom, 0px)); }

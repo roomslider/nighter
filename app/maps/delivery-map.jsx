@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import styles from "./delivery-map.module.css";
 
 const MapView = dynamic(() => import("./map-view"), {
@@ -18,11 +18,16 @@ export default function DeliveryMap({
   kitchen,
   onPick,
   onDuration,
-  tracking = false
+  tracking = false,
+  showFullscreen = true
 }) {
   const [distance, setDistance] = useState(null);
   const [duration, setDuration] = useState(null);
   const [routeStatus, setRouteStatus] = useState("");
+  const updateDuration = useCallback((value) => {
+    setDuration(value);
+    onDuration?.(value);
+  }, [onDuration]);
 
   return (
     <div className={`${styles.wrapper} ${tracking ? styles.trackingWrapper : ""}`}>
@@ -35,11 +40,9 @@ export default function DeliveryMap({
         kitchen={kitchen}
         onPick={onPick}
         onDistance={setDistance}
-        onDuration={(value) => {
-          setDuration(value);
-          onDuration?.(value);
-        }}
+        onDuration={updateDuration}
         onRouteStatus={setRouteStatus}
+        showFullscreen={showFullscreen}
       />
       {mode === "pin" ? (
         <>
