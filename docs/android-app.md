@@ -1,32 +1,46 @@
-# Nighters Android staff app
+# Nighters Android app
 
-The Android app is a Capacitor shell that loads the live site at `https://nighters.in/staff-app`. It supports the existing Kitchen and Rider staff roles only; customer and admin screens are not app entry points. Web/PWA behavior remains available separately.
+The Android app is one Capacitor app for customers, kitchen staff, riders, and admins. It opens the live Nighters site at `https://nighters.in/staff-app`; sign-in routes each account to the area permitted by its Supabase app role. Customers use phone OTP, while staff and admins use their assigned email and password. The launcher icon is generated from the real Nighters logo in `public/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg`.
 
-## Firebase and deployment setup
+## Notifications and Firebase
 
-1. In Firebase, create an Android app with package ID `in.nighters.app`, enable Firebase Cloud Messaging, and download its `google-services.json` file to `android/app/google-services.json`. This file is git-ignored; do not commit it.
-2. Create a Firebase service account for the deployed Next.js server. Add its complete JSON contents as the server-only Vercel environment variable `FIREBASE_SERVICE_ACCOUNT_JSON`. Never add service-account credentials to the Android app or source control.
-3. Configure `NATIVE_RIDER_SESSION_SECRET` as a random server-only secret of at least 32 characters. It signs 12-hour, rider-only location capabilities; the app stores those capabilities encrypted with Android Keystore-backed preferences. Do not reuse the Firebase service-account key.
-4. Apply the Supabase migrations, including `20261212204500_android_staff_fcm_tokens.sql`, and deploy the Vercel app. Existing Web Push still needs its VAPID variables; native FCM is additional.
-5. In Vercel, make sure these server environment values are configured for the production deployment before testing notifications. No Firebase credentials are required in `.env.example`.
+1. Register the Android package `in.nighters.app` in Firebase Cloud Messaging and put its `google-services.json` in `android/app/`. The file is ignored by Git.
+2. Set the server-only Vercel variable `FIREBASE_SERVICE_ACCOUNT_JSON` to the Firebase service-account JSON. Never put it in Android assets, source control, or chat.
+3. Keep `NATIVE_RIDER_SESSION_SECRET` set to a random server-only secret of at least 32 characters.
+4. Apply the Supabase migrations, including `20261212192527_app_fcm_tokens.sql`. The app token table supports customer, admin, kitchen, and rider registrations; push requests are sent only to authenticated account tokens.
+5. Customer order-status pushes are sent by FCM to the native app and by Web Push to opted-in browsers. Kitchen, rider, and admin operational alerts use FCM/Web Push as configured.
+
+Android prompts users for notification permission. Device settings, Do Not Disturb, and background restrictions can still delay or suppress notifications.
+
+## In-app APK updates
+
+The app checks `public/android/latest.json`. To publish an update:
+
+1. Increment `versionCode` and `versionName` in `android/app/build.gradle`.
+2. Build the signed APK with `cd android && ./gradlew assembleRelease`.
+3. Add the APK under a new versioned path in `public/android/releases/`, then update `latest.json` with that path, the SHA-256 digest, version, and `minimumUpdaterBuild`.
+4. Deploy the site so the app can download the release.
+
+The release signing key and `android/app/keystore.properties` are local, ignored files. Keep an encrypted backup; every release must use the same key or Android will reject updates. Never commit either file. Android requires the user to allow installs from Nighters and confirm each update in its system installer; silent installs are not available to a normal app.
+
+Version 1.1 was a debug build. Moving from it to the release-signed app requires one uninstall/reinstall, then a new sign-in. Future updates install from inside the app.
 
 ## Build and install
 
-Use Node.js 20+, JDK 21, and Android SDK Platform 35. From the repository root:
+Use Node.js 20+, JDK 21, and Android SDK Platform 35:
 
 ```sh
 npm ci
 npm run android:sync
 cd android
-./gradlew assembleDebug
+./gradlew assembleRelease
 ```
 
-Install `android/app/build/outputs/apk/debug/app-debug.apk` on a test device. `npm run android:open` opens the Android project in Android Studio. `capacitor.config.json` intentionally points to the production site; a debug APK therefore needs network access to `nighters.in`.
+The signed release APK is written to `android/app/build/outputs/apk/release/app-release.apk`. Debug builds remain available with `./gradlew assembleDebug`. The native shell needs network access to load the live site.
 
-## Device permissions and behavior
+## Staff permissions and behavior
 
-- The first staff sign-in shows a role-specific Android setup gate. It checks notification, full-screen intent, overlay, and battery-optimization status again when the app resumes. Kitchen does not request or start location access.
-- Riders must allow location access, including “Allow all the time”, and start a shift. A visible Android foreground-service notification accompanies native location updates, which post rider presence and any active delivery locations about every 20 seconds. Ending the shift stops the service. The signed location capability expires after 12 hours; reopening the app while signed in refreshes it.
-- Native FCM data messages create an ongoing alert notification; Rider offer notifications include Accept and Decline actions. Declines use the existing predefined “Already handling deliveries” reason. The alert service rings for up to two minutes or until the user opens/responds.
-- Android, device manufacturers, notification-channel settings, Do Not Disturb, and Google Play policy control whether notification sounds, foreground services, overlays, or full-screen intents are allowed. The app only opens the relevant system settings; it cannot grant or bypass them. Full-screen intent access may be restricted to calling/alarm use cases, and Android may show a regular notification instead. Overlay access is not required for the fallback notification.
-- Background location and battery-exemption requests are subject to platform and Play review policies. A user can revoke permissions, force-stop the app, or restrict background execution at any time.
+- Kitchen and rider accounts see the same permission checklist. Kitchen never requests location; rider location is used only while a shift is active.
+- Rider location, including background access, is subject to Android/device controls and is accompanied by a visible foreground-service notification.
+- Native FCM offers retain the staff alert workflow; rider offer notifications include Accept and Decline actions.
+- Full-screen intent, overlays, battery optimization, location, and notification settings are OS-controlled. The app can open each relevant settings page but cannot grant or bypass permission.

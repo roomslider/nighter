@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import { App } from "@capacitor/app";
-import { Capacitor, registerPlugin } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
+import { NativeStaff } from "../../lib/native-staff-plugin.js";
 import DeliveryMap from "../maps/delivery-map";
 import OrderChat from "../chat/order-chat";
 import StaffReviews from "../reviews/staff-reviews";
@@ -14,8 +15,6 @@ const KITCHEN_NEXT = {
   accepted: "preparing",
   preparing: "ready"
 };
-const NativeStaff = registerPlugin("StaffNative");
-
 const KITCHEN_REJECTION_REASONS = ["Item unavailable", "Kitchen at capacity", "Restaurant closing soon"];
 const RIDER_REJECTION_REASONS = ["Too far", "Vehicle issue", "Already handling deliveries"];
 const KITCHEN_COLUMNS = [

@@ -1,15 +1,20 @@
 package in.nighters.app;
 
 import android.Manifest;
+import android.app.DownloadManager;
 import android.app.NotificationManager;
 import android.app.NotificationChannel;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.database.Cursor;
+import android.os.Environment;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+import androidx.core.content.FileProvider;
 import androidx.core.content.ContextCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.security.crypto.EncryptedSharedPreferences;
@@ -22,6 +27,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import com.google.firebase.messaging.FirebaseMessaging;
+import java.io.File;
+import java.io.FileInputStream;
+import java.security.MessageDigest;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -262,6 +270,201 @@ public class StaffNativePlugin extends Plugin {
         } catch (Exception exception) {
             call.reject("Could not read the pending rider action.", exception);
         }
+    }
+
+    @PluginMethod
+    public void downloadUpdate(PluginCall call) {
+        String url = call.getString("url", "");
+        String sha256 = call.getString("sha256", "").toLowerCase();
+        int versionCode = call.getInt("versionCode", 0);
+        Uri uri;
+        try {
+            uri = Uri.parse(url);
+        } catch (RuntimeException error) {
+            call.reject("The update URL is invalid.");
+            return;
+        }
+        if (!"https".equals(uri.getScheme()) || !"nighters.in".equals(uri.getHost()) ||
+            uri.getPath() == null || !uri.getPath().startsWith("/android/releases/") ||
+            !sha256.matches("[a-f0-9]{64}") || versionCode < 1) {
+            call.reject("The update must come from the verified Nighters release server.");
+            return;
+        }
+
+        DownloadManager manager = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
+        if (manager == null) {
+            call.reject("Android downloads are not available on this device.");
+            return;
+        }
+        JSObject current = queryUpdateDownload(manager);
+        if ("running".equals(current.optString("status")) || "pending".equals(current.optString("status"))) {
+            call.reject("An app update is already downloading.");
+            return;
+        }
+        try {
+            File downloads = getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            File previousApk = downloads == null ? null : new File(downloads, "nighters-update.apk");
+            if (previousApk != null && previousApk.exists() && !previousApk.delete()) {
+                call.reject("Could not replace the previous update download.");
+                return;
+            }
+            DownloadManager.Request request = new DownloadManager.Request(uri)
+                .setMimeType("application/vnd.android.package-archive")
+                .setTitle("Nighters app update")
+                .setDescription("Downloading the verified Nighters update.")
+                .setAllowedOverMetered(true)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(
+                    getContext(),
+                    Environment.DIRECTORY_DOWNLOADS,
+                    "nighters-update.apk"
+                );
+            long downloadId = manager.enqueue(request);
+            preferences(getContext()).edit()
+                .putLong("update_download_id", downloadId)
+                .putString("update_sha256", sha256)
+                .putInt("update_version_code", versionCode)
+                .apply();
+            JSObject result = new JSObject();
+            result.put("downloadId", downloadId);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Could not start the Android app update download.", error);
+        }
+    }
+
+    @PluginMethod
+    public void getUpdateDownloadStatus(PluginCall call) {
+        try {
+            DownloadManager manager = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
+            if (manager == null) {
+                call.reject("Android downloads are not available on this device.");
+                return;
+            }
+            call.resolve(queryUpdateDownload(manager));
+        } catch (Exception error) {
+            call.reject("Could not check the app update download.", error);
+        }
+    }
+
+    @PluginMethod
+    public void installDownloadedUpdate(PluginCall call) {
+        String sha256 = call.getString("sha256", "").toLowerCase();
+        int versionCode = call.getInt("versionCode", 0);
+        try {
+            SharedPreferences prefs = preferences(getContext());
+            if (!sha256.matches("[a-f0-9]{64}") ||
+                !sha256.equals(prefs.getString("update_sha256", "")) ||
+                versionCode != prefs.getInt("update_version_code", 0)) {
+                call.reject("The downloaded update does not match the verified release.");
+                return;
+            }
+            DownloadManager manager = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
+            if (manager == null || !"downloaded".equals(queryUpdateDownload(manager).optString("status"))) {
+                call.reject("Wait for the update download to finish first.");
+                return;
+            }
+            File downloads = getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            File apk = downloads == null ? null : new File(downloads, "nighters-update.apk");
+            if (apk == null || !apk.isFile() || !sha256.equals(sha256(apk))) {
+                call.reject("The downloaded APK failed its integrity check. Download it again.");
+                return;
+            }
+            PackageInfo archive = getContext().getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+            long archiveVersion = archive == null ? -1 :
+                (Build.VERSION.SDK_INT >= 28 ? archive.getLongVersionCode() : archive.versionCode);
+            if (archive == null || !getContext().getPackageName().equals(archive.packageName) ||
+                archiveVersion != versionCode) {
+                call.reject("This APK is not a valid Nighters update.");
+                return;
+            }
+
+            if (Build.VERSION.SDK_INT >= 26 && !getContext().getPackageManager().canRequestPackageInstalls()) {
+                Intent settings = new Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getContext().getPackageName())
+                );
+                getActivity().startActivity(settings);
+                JSObject result = new JSObject();
+                result.put("needsPermission", true);
+                call.resolve(result);
+                return;
+            }
+
+            Uri apkUri = FileProvider.getUriForFile(
+                getContext(),
+                getContext().getPackageName() + ".fileprovider",
+                apk
+            );
+            Intent installer = new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(apkUri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(installer);
+            JSObject result = new JSObject();
+            result.put("needsPermission", false);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Could not open the Android app installer.", error);
+        }
+    }
+
+    private JSObject queryUpdateDownload(DownloadManager manager) {
+        JSObject result = new JSObject();
+        long downloadId;
+        try {
+            downloadId = preferences(getContext()).getLong("update_download_id", -1L);
+        } catch (Exception error) {
+            result.put("status", "failed");
+            result.put("message", "Could not read the app update state.");
+            return result;
+        }
+        if (downloadId < 0) {
+            result.put("status", "not_started");
+            return result;
+        }
+        DownloadManager.Query query = new DownloadManager.Query().setFilterById(downloadId);
+        try (Cursor cursor = manager.query(query)) {
+            if (cursor == null || !cursor.moveToFirst()) {
+                result.put("status", "failed");
+                result.put("message", "The update download is unavailable. Try again.");
+                return result;
+            }
+            int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            long downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+            long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+            if (total > 0) result.put("progress", Math.min(100, downloaded * 100.0 / total));
+            if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                result.put("status", "downloaded");
+            } else if (status == DownloadManager.STATUS_FAILED) {
+                int reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
+                result.put("status", "failed");
+                result.put("message", "Android could not download the update (code " + reason + ").");
+            } else if (status == DownloadManager.STATUS_RUNNING) {
+                result.put("status", "running");
+            } else if (status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED) {
+                result.put("status", "pending");
+            } else {
+                result.put("status", "failed");
+                result.put("message", "Android returned an unknown update download state.");
+            }
+            return result;
+        } catch (Exception error) {
+            result.put("status", "failed");
+            result.put("message", "Could not read the update download.");
+            return result;
+        }
+    }
+
+    private String sha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (FileInputStream input = new FileInputStream(file)) {
+            byte[] buffer = new byte[16_384];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        StringBuilder hash = new StringBuilder(64);
+        for (byte value : digest.digest()) hash.append(String.format("%02x", value & 0xff));
+        return hash.toString();
     }
 
     static SharedPreferences encryptedPreferences(Context context) throws Exception {

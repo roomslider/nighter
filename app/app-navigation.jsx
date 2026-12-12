@@ -6,7 +6,7 @@ import { useCart } from "./app-providers";
 import styles from "./app-navigation.module.css";
 
 function isHiddenRoute(pathname) {
-  return ["/admin", "/kitchen", "/rider", "/staff"].some((route) =>
+  return ["/admin", "/kitchen", "/rider", "/staff", "/staff-app"].some((route) =>
     pathname === route || pathname.startsWith(`${route}/`)
   );
 }

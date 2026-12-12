@@ -28,7 +28,14 @@ public class MainActivity extends BridgeActivity {
         String host = data.getHost();
         String role = data.getQueryParameter("role");
         String route;
-        if ("rider-offer".equals(host) || "rider".equals(role)) {
+        if ("customer".equals(host) || "admin".equals(host)) {
+            String path = data.getQueryParameter("path");
+            if (path == null || !path.startsWith("/") || path.startsWith("//") || path.contains("\\")) return;
+            if ("customer".equals(host) &&
+                !("/current-order".equals(path) || "/account".equals(path))) return;
+            if ("admin".equals(host) && !("/admin".equals(path) || path.startsWith("/admin?"))) return;
+            route = path;
+        } else if ("rider-offer".equals(host) || "rider".equals(role)) {
             route = "/rider";
             String offerId = data.getQueryParameter("offerId");
             if (isUuid(offerId)) route += "?alertOfferId=" + offerId;

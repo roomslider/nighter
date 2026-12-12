@@ -1,0 +1,47 @@
+.banner {
+  position: fixed;
+  z-index: 60;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  display: flex;
+  width: min(620px, calc(100% - 24px));
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px;
+  transform: translateX(-50%);
+  border: 1px solid #734021;
+  border-radius: 16px;
+  background: #211a19;
+  box-shadow: 0 14px 40px #0009;
+  color: #fff;
+}
+
+.copy {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.copy span {
+  color: #d3c6c2;
+  font-size: 12px;
+}
+
+.button {
+  flex: 0 0 auto;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: #ff6a1a;
+  color: #1b1010;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.button:disabled {
+  opacity: 0.6;
+}

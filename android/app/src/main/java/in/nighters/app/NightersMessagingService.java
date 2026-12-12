@@ -1,7 +1,13 @@
 package in.nighters.app;
 
 import android.content.Intent;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.net.Uri;
 import android.os.Build;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.annotation.NonNull;
 import com.capacitorjs.plugins.pushnotifications.MessagingService;
 import com.google.firebase.messaging.RemoteMessage;
@@ -13,6 +19,10 @@ public class NightersMessagingService extends MessagingService {
         super.onMessageReceived(message);
         Map<String, String> data = message.getData();
         if (data.isEmpty()) return;
+        if ("customer".equals(data.get("role")) || "admin".equals(data.get("role"))) {
+            showAppNotification(data);
+            return;
+        }
 
         Intent service = new Intent(this, OfferAlertService.class)
             .putExtra("title", data.getOrDefault("title", "Nighters staff alert"))
@@ -38,6 +48,59 @@ public class NightersMessagingService extends MessagingService {
                 data.get("orderId"),
                 parseExpiry(data.get("expiresAt"))
             );
+        }
+    }
+
+    private void showAppNotification(Map<String, String> data) {
+        boolean admin = "admin".equals(data.get("role"));
+        String title = data.getOrDefault("title", admin ? "Nighters admin update" : "Nighters order update");
+        String body = data.getOrDefault("body", admin ? "Open the admin panel to review." : "Your order has an update.");
+        String path = data.getOrDefault("url", admin ? "/admin" : "/current-order");
+        if (!path.startsWith("/") || path.startsWith("//") || path.contains("\\") ||
+            (admin && !path.startsWith("/admin")) ||
+            (!admin && !("/current-order".equals(path) || "/account".equals(path)))) {
+            path = admin ? "/admin" : "/current-order";
+        }
+        String host = admin ? "admin" : "customer";
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null && manager.getNotificationChannel("app_updates") == null) {
+                NotificationChannel channel = new NotificationChannel(
+                    "app_updates",
+                    "Nighters updates",
+                    NotificationManager.IMPORTANCE_HIGH
+                );
+                channel.setDescription("Important updates for your Nighters account.");
+                manager.createNotificationChannel(channel);
+            }
+        }
+
+        Intent launch = new Intent(this, MainActivity.class)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(Uri.parse("nighters://" + host + "?path=" + Uri.encode(path)))
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent open = PendingIntent.getActivity(
+            this,
+            Math.abs(path.hashCode()),
+            launch,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        NotificationCompat.Builder notification = new NotificationCompat.Builder(this, "app_updates")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .setPriority(NotificationCompat.PRIORITY_HIGH);
+        try {
+            NotificationManagerCompat.from(this).notify(
+                7100 + Math.abs((title + body).hashCode() % 100_000),
+                notification.build()
+            );
+        } catch (SecurityException error) {
+            android.util.Log.w("NightersPush", "Android suppressed an app update notification.", error);
         }
     }
 
