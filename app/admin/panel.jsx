@@ -120,6 +120,10 @@ export default function AdminPanel() {
   const [analyticsBusy, setAnalyticsBusy] = useState(false);
   const [staffEmail, setStaffEmail] = useState("");
   const [staffRole, setStaffRole] = useState("kitchen");
+  const [newStaffEmail, setNewStaffEmail] = useState("");
+  const [newStaffPassword, setNewStaffPassword] = useState("");
+  const [newStaffRole, setNewStaffRole] = useState("kitchen");
+  const [creatingStaff, setCreatingStaff] = useState(false);
   const [removingStaffId, setRemovingStaffId] = useState("");
   const [prices, setPrices] = useState({});
   const [customerPrices, setCustomerPrices] = useState({});
@@ -544,6 +548,35 @@ export default function AdminPanel() {
     }
   }
 
+  async function createStaffAccount(event) {
+    event.preventDefault();
+    if (creatingStaff) return;
+
+    const email = newStaffEmail.trim().toLowerCase();
+    const role = newStaffRole;
+    setCreatingStaff(true);
+    setMessage("");
+    try {
+      await api("/api/admin/staff", {
+        method: "POST",
+        body: JSON.stringify({
+          email,
+          password: newStaffPassword,
+          role
+        })
+      });
+      setNewStaffEmail("");
+      setNewStaffRole("kitchen");
+      setMessage(`Created ${role} account for ${email}.`);
+      await loadAdminData();
+    } catch (error) {
+      setMessage(error.message || "Could not create staff account.");
+    } finally {
+      setNewStaffPassword("");
+      setCreatingStaff(false);
+    }
+  }
+
   async function removeStaffAccess(member) {
     const roleLabel = member.role === "rider" ? "rider" : "kitchen";
     if (!window.confirm(
@@ -806,6 +839,7 @@ export default function AdminPanel() {
             <a href="#admin-menu">Menu</a>
             <a href="#admin-restaurants">Restaurants</a>
             <a href="#admin-hisaab">Hisaab</a>
+            <a href="#admin-staff">Staff</a>
             <a href="#admin-settings">Settings</a>
           </nav>
             <section className="admin-dashboard" id="admin-dashboard">
@@ -1165,7 +1199,7 @@ export default function AdminPanel() {
           </details>
           <details className="admin-section" id="admin-settings">
             <summary className="admin-section-summary">
-              <span><strong>Settings</strong><small>Order pricing, restaurant status, coupons and staff</small></span>
+              <span><strong>Settings</strong><small>Order pricing, restaurant status and coupons</small></span>
               <span className="admin-section-count">Pricing &amp; operations</span>
             </summary>
             <section className="portal-card admin-section-content">
@@ -1278,22 +1312,71 @@ export default function AdminPanel() {
             </div>
               </section>
             </details>
-            <details className="admin-section admin-settings-extra" id="admin-staff">
-              <summary className="admin-section-summary">
-                <span><strong>Staff accounts</strong><small>Manage admin, kitchen, and rider access</small></span>
-                <span className="admin-section-count">{staff.length} accounts · {onlineRiderCount} riders online</span>
-              </summary>
-              <section className="portal-card admin-section-content">
-              <p className="portal-muted">The user must first sign in once with their email. Then assign their kitchen or rider role here.</p>
-              <form className="portal-form" onSubmit={assignRole}>
-                <input type="email" required value={staffEmail} onChange={(event) => setStaffEmail(event.target.value)} placeholder="Staff email" aria-label="Staff email" />
-                <select value={staffRole} onChange={(event) => setStaffRole(event.target.value)} aria-label="Staff role">
+            </section>
+          </details>
+          <details className="admin-section" id="admin-staff">
+            <summary className="admin-section-summary">
+              <span><strong>Staff</strong><small>Create Kitchen/Rider accounts and manage access</small></span>
+              <span className="admin-section-count">{staff.length} accounts · {onlineRiderCount} riders online</span>
+            </summary>
+            <section className="portal-card admin-section-content">
+              <h3>Create Kitchen or Rider account</h3>
+              <p className="portal-muted">The account is created ready to sign in. Set a unique password and share it securely with the staff member.</p>
+              <form className="portal-form" onSubmit={createStaffAccount}>
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={newStaffEmail}
+                  onChange={(event) => setNewStaffEmail(event.target.value)}
+                  placeholder="Staff email"
+                  aria-label="Staff email"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={newStaffPassword}
+                  onChange={(event) => setNewStaffPassword(event.target.value)}
+                  placeholder="Initial password (at least 8 characters)"
+                  aria-label="Initial password"
+                />
+                <select
+                  value={newStaffRole}
+                  onChange={(event) => setNewStaffRole(event.target.value)}
+                  aria-label="Staff role"
+                >
                   <option value="kitchen">Kitchen</option>
                   <option value="rider">Rider</option>
-                  <option value="admin">Admin</option>
                 </select>
-                <button type="submit">Assign role</button>
+                <button type="submit" disabled={creatingStaff}>
+                  {creatingStaff ? "Creating account…" : "Create staff account"}
+                </button>
               </form>
+              <details className="admin-section admin-settings-extra">
+                <summary className="admin-section-summary">
+                  <span><strong>Existing account</strong><small>Assign or update Kitchen/Rider access</small></span>
+                </summary>
+                <section className="portal-card admin-section-content">
+                  <form className="portal-form" onSubmit={assignRole}>
+                    <input
+                      type="email"
+                      required
+                      value={staffEmail}
+                      onChange={(event) => setStaffEmail(event.target.value)}
+                      placeholder="Existing account email"
+                      aria-label="Existing account email"
+                    />
+                    <select value={staffRole} onChange={(event) => setStaffRole(event.target.value)} aria-label="Existing account role">
+                      <option value="kitchen">Kitchen</option>
+                      <option value="rider">Rider</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                    <button type="submit">Assign role</button>
+                  </form>
+                </section>
+              </details>
               <div className="admin-staff-list">
                 {staff.map((member) => (
                   <div className="portal-row" key={member.id}>
@@ -1313,8 +1396,6 @@ export default function AdminPanel() {
                   </div>
                 ))}
               </div>
-              </section>
-            </details>
             </section>
           </details>
         </>

@@ -1,6 +1,7 @@
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
 import { requireAdmin } from "../../../../lib/auth.js";
 import { jsonError, readJson } from "../../../../lib/http.js";
+import { validateStaffAccountInput } from "../../../../lib/staff-account.js";
 
 export const runtime = "nodejs";
 
@@ -64,6 +65,48 @@ export async function GET(request) {
   } catch (error) {
     console.error("Could not load staff accounts:", error.message);
     return jsonError("Could not load staff accounts.", 500);
+  }
+}
+
+export async function POST(request) {
+  const access = await requireAdmin(request);
+  if (access.response) return access.response;
+
+  const input = await readJson(request);
+  const validation = validateStaffAccountInput(input);
+  if (validation.error) return jsonError(validation.error, 400);
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase.auth.admin.createUser({
+      email: validation.value.email,
+      password: validation.value.password,
+      email_confirm: true,
+      app_metadata: { role: validation.value.role }
+    });
+    if (error) {
+      if (error.status && error.status < 500) {
+        const duplicate = error.message.toLowerCase().includes("already");
+        return jsonError(
+          duplicate
+            ? "An account already exists for this email. Assign staff access to the existing account instead."
+            : error.message,
+          duplicate ? 409 : error.status
+        );
+      }
+      throw error;
+    }
+
+    return Response.json({
+      staff: {
+        id: data.user.id,
+        email: data.user.email,
+        role: data.user.app_metadata.role
+      }
+    }, { status: 201 });
+  } catch (error) {
+    console.error("Could not create a staff account:", error.message);
+    return jsonError("Could not create this staff account.", 500);
   }
 }
 
