@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useCart, useMenu } from "../app-providers";
 import DeliveryTracker from "./delivery-tracker";
 import CurrentOrderTracking from "./current-order-tracking";
+import OrderNotificationsPrompt from "./order-notifications-prompt";
 import OrderChat from "../chat/order-chat";
 import OrderReview from "../reviews/order-review";
 import { getCompactOrderTimeline, getOrderUpdateCopy } from "../../lib/order-update-copy.js";
@@ -120,7 +121,7 @@ export default function AccountPanel({
   }, [session]);
 
   useEffect(() => {
-    if (view === "current" || !session?.access_token) {
+    if (!session?.access_token) {
       setPushEnabled(false);
       return;
     }
@@ -136,7 +137,7 @@ export default function AccountPanel({
       if (active) setMessage(error.message);
     });
     return () => { active = false; };
-  }, [session?.access_token, view]);
+  }, [session?.access_token]);
 
   const visibleOrders = orders.filter((order) => (view === "current"
     ? ACTIVE_STATUSES
@@ -241,6 +242,9 @@ export default function AccountPanel({
         session={session}
         authReady={authReady}
         ordersReady={ordersReady}
+        pushEnabled={pushEnabled}
+        pushBusy={pushBusy}
+        onEnableNotifications={enableOrderNotifications}
         message={message}
         notice={orderConfirmation?.notice}
       />
@@ -263,15 +267,11 @@ export default function AccountPanel({
         </section>
       ) : (
         <>
-          <section className="portal-card portal-row">
-            <div>
-              <strong>Order notifications</strong>
-              <p className="portal-muted">Get alerts for major order updates.</p>
-            </div>
-            <button disabled={pushBusy || pushEnabled} onClick={enableOrderNotifications}>
-              {pushBusy ? "Enabling…" : pushEnabled ? "Enabled on this device" : "Enable notifications"}
-            </button>
-          </section>
+          <OrderNotificationsPrompt
+            enabled={pushEnabled}
+            busy={pushBusy}
+            onEnable={enableOrderNotifications}
+          />
           {confirmedOrder && (
             <section className="portal-card" role="status">
               <h2>Order received!</h2>

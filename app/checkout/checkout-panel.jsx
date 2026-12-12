@@ -7,11 +7,10 @@ import { createBrowserClient } from "@supabase/ssr";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart, useMenu } from "../app-providers";
-import AddressSheet from "./address-sheet";
 import OrderSummary from "./order-summary";
 import { deliveryFeeForSubtotal, MINIMUM_ORDER_TOTAL_INR } from "../../lib/order-pricing.js";
 import { DELIVERY_HUB, isDeliveryAvailable } from "../../lib/delivery-config.js";
-import { reverseGeocode, searchPlaces } from "../../lib/geocoding.js";
+import { reverseGeocode } from "../../lib/geocoding.js";
 import styles from "./checkout.module.css";
 
 const MapPicker = dynamic(() => import("./map-picker"), {
@@ -19,8 +18,8 @@ const MapPicker = dynamic(() => import("./map-picker"), {
   loading: () => <div className={styles.mapLoading}>Loading map…</div>
 });
 
-const ADDRESS_STORAGE_KEY = "nighters-checkout-address-v1";
 const CHECKOUT_RETURN_KEY = "nighters-checkout-return";
+const CHECKOUT_DRAFT_ADDRESS_KEY = "nighters-checkout-address-draft-v2";
 const POLICY_CONSENT_KEY = "nighters-policy-consent-v1";
 const ADDON_PRICE_INR = 19;
 const INITIAL_CENTER = {
@@ -28,48 +27,21 @@ const INITIAL_CENTER = {
   longitude: DELIVERY_HUB.longitude
 };
 
-function isSavedAddress(value) {
+function isCheckoutAddress(value) {
   return value && typeof value === "object" &&
     typeof value.house === "string" &&
+    typeof value.area === "string" &&
     typeof value.name === "string" &&
     typeof value.phone === "string" &&
-    typeof value.fullAddress === "string" &&
     Number.isFinite(value.lat) &&
     Number.isFinite(value.lng);
-}
-
-function checkoutAddressFromProfile(address, name, phone) {
-  const area = address.area || address.address || "";
-  const latitude = address.latitude ?? address.lat;
-  const longitude = address.longitude ?? address.lng;
-  const savedType = address.type === "office" ? "work" : address.type || "home";
-  return {
-    type: ["home", "work", "college", "pg", "hostel", "other"].includes(savedType)
-      ? savedType
-      : "other",
-    house: address.house || address.flatRoom || "",
-    floor: address.floor || "",
-    landmark: address.landmark || "",
-    name,
-    phone,
-    area,
-    fullAddress: address.fullAddress || address.address || area,
-    lat: Number.isFinite(latitude) ? latitude : null,
-    lng: Number.isFinite(longitude) ? longitude : null
-  };
-}
-
-function profileAddressTitle(address, index) {
-  const label = address.label || address.type || "Saved";
-  const area = address.area || address.address || "";
-  return `${label}${area ? ` · ${area}` : ` ${index + 1}`}`;
 }
 
 function addressText(address) {
   return [
     address.house,
     address.floor && `${address.floor} floor`,
-    address.fullAddress,
+    address.area,
     address.landmark && `Near ${address.landmark}`
   ].filter(Boolean).join(", ");
 }
@@ -82,33 +54,29 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   const router = useRouter();
   const menu = useMenu();
   const { cart, cartLoaded, setQuantity, toggleAddon, clearCart } = useCart();
-  const searchInput = useRef(null);
+  const areaWasEdited = useRef(false);
   const requestKey = useRef({ key: "", fingerprint: "" });
   const supabase = useRef(null);
 
   const [step, setStep] = useState("confirm");
   const [mapCenter, setMapCenter] = useState(INITIAL_CENTER);
-  const [geocodeVersion, setGeocodeVersion] = useState(0);
   const [location, setLocation] = useState(null);
-  const [locationLoading, setLocationLoading] = useState(true);
+  const [locationSelected, setLocationSelected] = useState(false);
+  const [locationLoading, setLocationLoading] = useState(false);
   const [locationError, setLocationError] = useState("");
-  const [mapDragging, setMapDragging] = useState(false);
-  const [searchValue, setSearchValue] = useState("");
-  const [searchResults, setSearchResults] = useState([]);
-  const [searchBusy, setSearchBusy] = useState(false);
-  const [searchError, setSearchError] = useState("");
   const [locationBusy, setLocationBusy] = useState(false);
   const [toast, setToast] = useState("");
   const [savedAddress, setSavedAddress] = useState(null);
-  const [profileAddresses, setProfileAddresses] = useState([]);
-  const [selectedProfileAddress, setSelectedProfileAddress] = useState("");
-  const [pendingProfileAddress, setPendingProfileAddress] = useState(null);
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState("");
-  const [profileName, setProfileName] = useState("");
-  const [profilePhone, setProfilePhone] = useState("");
-  const [profileWarning, setProfileWarning] = useState("");
+  const [addressDraft, setAddressDraft] = useState({
+    house: "",
+    area: "",
+    landmark: "",
+    name: "",
+    phone: ""
+  });
   const [paymentMethod, setPaymentMethod] = useState("cod");
   const [couponCode, setCouponCode] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState(null);
@@ -138,7 +106,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     appliedCoupon.code === couponCode.trim().toUpperCase();
   const discount = couponIsCurrent ? appliedCoupon.discountInr : 0;
   const total = subtotal + deliveryFee - discount;
-  const serviceable = location && !locationLoading && !locationError && isDeliveryAvailable(location);
+  const serviceable = locationSelected && !locationBusy && isDeliveryAvailable(mapCenter);
 
   useEffect(() => {
     let active = true;
@@ -157,13 +125,29 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   useEffect(() => {
     let active = true;
     try {
-      const storedAddress = JSON.parse(localStorage.getItem(ADDRESS_STORAGE_KEY) || "null");
-      if (isSavedAddress(storedAddress)) {
-        setSavedAddress(storedAddress);
-        setMapCenter({ latitude: storedAddress.lat, longitude: storedAddress.lng });
+      const savedDraft = JSON.parse(sessionStorage.getItem(CHECKOUT_DRAFT_ADDRESS_KEY) || "null");
+      if (isCheckoutAddress(savedDraft)) {
+        setSavedAddress(savedDraft);
+        areaWasEdited.current = true;
+        setAddressDraft({
+          house: savedDraft.house,
+          area: savedDraft.area,
+          landmark: savedDraft.landmark || "",
+          name: savedDraft.name,
+          phone: savedDraft.phone
+        });
+        setMapCenter({ latitude: savedDraft.lat, longitude: savedDraft.lng });
+        setLocationSelected(true);
+        setLocation({
+          name: savedDraft.area,
+          shortAddress: savedDraft.area,
+          fullAddress: savedDraft.area,
+          latitude: savedDraft.lat,
+          longitude: savedDraft.lng
+        });
       }
       setPolicyAccepted(localStorage.getItem(POLICY_CONSENT_KEY) === "accepted");
-      if (sessionStorage.getItem(CHECKOUT_RETURN_KEY) === "confirm" && isSavedAddress(storedAddress)) {
+      if (sessionStorage.getItem(CHECKOUT_RETURN_KEY) === "confirm") {
         setStep("confirm");
         sessionStorage.removeItem(CHECKOUT_RETURN_KEY);
       }
@@ -212,57 +196,13 @@ export default function CheckoutPanel({ onOrderPlaced }) {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not load your profile.");
       if (!active) return;
-      setProfileName(result.profile?.full_name || result.account?.name || "");
-      setProfilePhone(result.profile?.phone || result.account?.phone || "");
-      const addresses = Array.isArray(result.profile?.addresses) ? result.profile.addresses : [];
-      setProfileAddresses(addresses);
-      let localAddress = null;
-      try {
-        const stored = JSON.parse(localStorage.getItem(ADDRESS_STORAGE_KEY) || "null");
-        if (isSavedAddress(stored)) localAddress = stored;
-      } catch (storageError) {
-        console.warn("Could not check the saved checkout address.", storageError);
-      }
-
-      let defaultIndex = Math.max(0, addresses.findIndex((address) => address.isDefault));
-      try {
-        const selectedIndex = localStorage.getItem("nighters-selected-profile-address-v1");
-        const parsedIndex = Number(selectedIndex);
-        if (selectedIndex !== null && Number.isInteger(parsedIndex) &&
-            parsedIndex >= 0 && parsedIndex < addresses.length) {
-          defaultIndex = parsedIndex;
-        }
-      } catch (storageError) {
-        console.warn("Could not check the selected profile address.", storageError);
-      }
-      if (addresses.length && !localAddress) {
-        const profileAddress = addresses[defaultIndex];
-        const checkoutAddress = checkoutAddressFromProfile(
-          profileAddress,
-          result.profile?.full_name || result.account?.name || "",
-          result.profile?.phone || result.account?.phone || ""
-        );
-        setSelectedProfileAddress(String(defaultIndex));
-        setPendingProfileAddress(checkoutAddress);
-        if (Number.isFinite(checkoutAddress.lat) && Number.isFinite(checkoutAddress.lng)) {
-          setSavedAddress(checkoutAddress);
-          setMapCenter({ latitude: checkoutAddress.lat, longitude: checkoutAddress.lng });
-          setLocation({
-            name: profileAddress.label || profileAddress.area || "Saved address",
-            shortAddress: profileAddress.area || profileAddress.address || "",
-            fullAddress: checkoutAddress.fullAddress,
-            latitude: checkoutAddress.lat,
-            longitude: checkoutAddress.lng
-          });
-          setStep("confirm");
-        }
-      } else if (localAddress) {
-        const matchingIndex = addresses.findIndex((address) =>
-          Number(address.latitude) === localAddress.lat &&
-          Number(address.longitude) === localAddress.lng
-        );
-        if (matchingIndex >= 0) setSelectedProfileAddress(String(matchingIndex));
-      }
+      const name = result.profile?.full_name || result.account?.name || "";
+      const phone = result.profile?.phone || result.account?.phone || "";
+      setAddressDraft((current) => ({
+        ...current,
+        name: current.name || name,
+        phone: current.phone || phone
+      }));
     }).catch((profileError) => {
       if (active) setToast(profileError.message || "Could not load your profile.");
     });
@@ -270,6 +210,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   }, [session]);
 
   useEffect(() => {
+    if (!locationSelected) return undefined;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLocationLoading(true);
@@ -281,6 +222,12 @@ export default function CheckoutPanel({ onOrderPlaced }) {
           latitude: mapCenter.latitude,
           longitude: mapCenter.longitude
         });
+        if (!areaWasEdited.current) {
+          setAddressDraft((current) => ({
+            ...current,
+            area: place.name || place.shortAddress
+          }));
+        }
       } catch (error) {
         if (error.name !== "AbortError") {
           setLocation(null);
@@ -294,38 +241,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [mapCenter.latitude, mapCenter.longitude, geocodeVersion]);
-
-  useEffect(() => {
-    const query = searchValue.trim();
-    if (query.length < 2) {
-      setSearchResults([]);
-      setSearchBusy(false);
-      setSearchError("");
-      return undefined;
-    }
-
-    const controller = new AbortController();
-    setSearchBusy(true);
-    setSearchError("");
-    const timer = window.setTimeout(async () => {
-      try {
-        setSearchResults(await searchPlaces(query, mapCenter, controller.signal));
-      } catch (error) {
-        if (error.name !== "AbortError") {
-          setSearchResults([]);
-          setSearchError(error.message || "Could not search for that place.");
-        }
-      } finally {
-        if (!controller.signal.aborted) setSearchBusy(false);
-      }
-    }, 400);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [searchValue, mapCenter.latitude, mapCenter.longitude]);
+  }, [locationSelected, mapCenter.latitude, mapCenter.longitude]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -338,60 +254,12 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   }, [step]);
 
   const updateMapCenter = useCallback((center) => {
+    areaWasEdited.current = false;
+    setLocationSelected(true);
     setLocationLoading(true);
     setLocationError("");
     setMapCenter(center);
-    setGeocodeVersion((version) => version + 1);
   }, []);
-
-  function chooseProfileAddress(value) {
-    setSelectedProfileAddress(value);
-    try {
-      if (value === "") localStorage.removeItem("nighters-selected-profile-address-v1");
-      else localStorage.setItem("nighters-selected-profile-address-v1", value);
-    } catch (storageError) {
-      console.warn("Could not save the selected profile address.", storageError);
-    }
-    if (value === "") {
-      setSavedAddress(null);
-      setPendingProfileAddress(null);
-      setStep("location");
-      return;
-    }
-
-    const index = Number(value);
-    const profileAddress = profileAddresses[index];
-    if (!profileAddress) return;
-    const checkoutAddress = checkoutAddressFromProfile(profileAddress, profileName, profilePhone);
-    setPendingProfileAddress(checkoutAddress);
-    setLocationError("");
-
-    if (Number.isFinite(checkoutAddress.lat) && Number.isFinite(checkoutAddress.lng)) {
-      setSavedAddress(checkoutAddress);
-      setMapCenter({ latitude: checkoutAddress.lat, longitude: checkoutAddress.lng });
-      setLocation({
-        name: profileAddress.label || profileAddress.area || "Saved address",
-        shortAddress: profileAddress.area || profileAddress.address || "",
-        fullAddress: checkoutAddress.fullAddress,
-        latitude: checkoutAddress.lat,
-        longitude: checkoutAddress.lng
-      });
-      setStep("confirm");
-      return;
-    }
-
-    setSavedAddress(null);
-    setStep("location");
-    setToast("Choose a delivery pin for this saved address.");
-  }
-
-  function chooseSearchResult(place) {
-    setLocation(place);
-    setLocationError("");
-    setSearchValue("");
-    setSearchResults([]);
-    updateMapCenter({ latitude: place.latitude, longitude: place.longitude });
-  }
 
   function useCurrentLocation() {
     if (!navigator.geolocation) {
@@ -410,83 +278,53 @@ export default function CheckoutPanel({ onOrderPlaced }) {
           ? "Location access was denied. Allow it in your browser settings."
           : geoError.message || "Could not get your current location.");
       },
-      { enableHighAccuracy: true, timeout: 12_000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 12_000 }
     );
   }
 
-  async function saveAddress(form) {
-    if (!location || !serviceable) throw new Error("Choose a serviceable delivery location first.");
-    const address = {
-      type: form.type,
-      house: form.house.trim(),
-      floor: form.floor.trim(),
-      landmark: form.landmark.trim(),
-      name: form.name.trim(),
-      phone: form.phone,
-      area: location.name,
-      fullAddress: location.fullAddress || location.shortAddress,
-      lat: location.latitude,
-      lng: location.longitude
-    };
-
-    let localSaveError = "";
-    try {
-      localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(address));
-    } catch (storageError) {
-      localSaveError = storageError.message || "Browser storage is unavailable.";
+  function confirmLocation() {
+    if (!locationSelected || !serviceable) {
+      setToast("Select a delivery location inside our service area.");
+      return;
+    }
+    if (!addressDraft.house.trim() || !addressDraft.area.trim()) {
+      setToast("Add your house/apartment and area/locality before confirming.");
+      return;
+    }
+    if (addressDraft.name.trim().length < 2) {
+      setToast("Enter the receiver's name.");
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(addressDraft.phone)) {
+      setToast("Enter a valid 10-digit Indian mobile number.");
+      return;
     }
 
-    if (localSaveError && !session?.access_token) {
-      throw new Error(`Could not save your address on this device: ${localSaveError}`);
+    const address = {
+      type: "home",
+      house: addressDraft.house.trim(),
+      floor: "",
+      landmark: addressDraft.landmark.trim(),
+      name: addressDraft.name.trim(),
+      phone: addressDraft.phone,
+      area: addressDraft.area.trim(),
+      lat: mapCenter.latitude,
+      lng: mapCenter.longitude
+    };
+
+    try {
+      sessionStorage.setItem(CHECKOUT_DRAFT_ADDRESS_KEY, JSON.stringify(address));
+    } catch (storageError) {
+      if (!session?.access_token) {
+        setToast("Could not keep this draft for sign-in. Please sign in, then confirm your address.");
+        return;
+      }
+      setToast(`This address could not be kept in this tab: ${storageError.message}`);
     }
 
     setSavedAddress(address);
-    setPendingProfileAddress(null);
-    setProfileName(address.name);
-    setProfilePhone(address.phone);
-    setProfileWarning("");
     setStep("confirm");
     setError("");
-
-    if (session?.access_token) {
-      try {
-        const response = await fetch("/api/profile", {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${session.access_token}`
-          },
-          body: JSON.stringify({
-            fullName: address.name,
-            phone: address.phone,
-            address: {
-              ...address,
-              type: address.type === "work" ? "office" : address.type,
-              label: address.type === "work" ? "Work" :
-                address.type.charAt(0).toUpperCase() + address.type.slice(1),
-              latitude: address.lat,
-              longitude: address.lng
-            }
-          })
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Could not sync your address to your profile.");
-        const addresses = Array.isArray(result.profile?.addresses) ? result.profile.addresses : [];
-        setProfileAddresses(addresses);
-        const matchingIndex = addresses.findIndex((entry) =>
-          Number(entry.latitude) === address.lat &&
-          Number(entry.longitude) === address.lng &&
-          (entry.house || entry.flatRoom || "") === address.house
-        );
-        if (matchingIndex >= 0) setSelectedProfileAddress(String(matchingIndex));
-      } catch (syncError) {
-        setProfileWarning(localSaveError
-          ? `Could not save the address on this device or sync it to your profile: ${syncError.message}`
-          : `The address is saved on this device, but profile sync failed: ${syncError.message}`);
-      }
-    } else if (localSaveError) {
-      setProfileWarning(`The address could not be saved to your profile or device: ${localSaveError}`);
-    }
   }
 
   async function applyCoupon() {
@@ -542,6 +380,11 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   function finishOrder(order, notice = "") {
     clearCart();
     requestKey.current = { key: "", fingerprint: "" };
+    try {
+      sessionStorage.removeItem(CHECKOUT_DRAFT_ADDRESS_KEY);
+    } catch (storageError) {
+      console.warn("Could not clear the confirmed checkout address.", storageError);
+    }
     if (onOrderPlaced) {
       onOrderPlaced(order, notice);
       return;
@@ -671,21 +514,6 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     }
   }
 
-  const addressTypeLabel = profileAddresses[Number(selectedProfileAddress)]?.label ||
-    (savedAddress?.type === "work"
-      ? "Work"
-      : savedAddress?.type === "other"
-        ? "Other"
-        : savedAddress?.type === "home"
-          ? "Home"
-          : savedAddress?.type === "college"
-            ? "College"
-            : savedAddress?.type === "pg"
-              ? "PG"
-              : savedAddress?.type === "hostel"
-                ? "Hostel"
-                : "Saved");
-
   if (step === "confirm") {
     const canPlaceOrder = Boolean(
       session?.access_token && savedAddress && serviceable && cartLoaded &&
@@ -708,43 +536,18 @@ export default function CheckoutPanel({ onOrderPlaced }) {
 
         <section className={styles.deliveryCard}>
           <div className={styles.deliveryCardTitle}>
-            <span className={styles.addressTag}>{addressTypeLabel}</span>
+            <span className={styles.addressTag}>Delivery address</span>
             <button type="button" onClick={() => setStep("location")}>
               {savedAddress ? "Change address" : "Choose address"}
             </button>
           </div>
           <p>{savedAddress
             ? addressText(savedAddress)
-            : pendingProfileAddress
-              ? addressText(pendingProfileAddress)
-              : "Choose a saved address or add a delivery location to continue."}</p>
-          {(savedAddress || pendingProfileAddress) && (
-            <small>{savedAddress?.name || pendingProfileAddress?.name} · {savedAddress?.phone || pendingProfileAddress?.phone}</small>
-          )}
-          {profileAddresses.length > 0 && (
-            <label className={styles.savedAddressPicker}>
-              <span>Saved address</span>
-              <select
-                value={selectedProfileAddress}
-                onChange={(event) => chooseProfileAddress(event.target.value)}
-              >
-                <option value="">Current address</option>
-                {profileAddresses.map((address, index) => (
-                  <option value={String(index)} key={`${address.type}-${address.area}-${index}`}>
-                    {profileAddressTitle(address, index)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {pendingProfileAddress && !savedAddress && (
-            <p className={styles.savedAddressNotice}>
-              Confirm the delivery pin for {pendingProfileAddress.area || "this saved address"}.
-            </p>
-          )}
+            : "Select your delivery pin and enter the address details to continue."}</p>
+          {savedAddress && <small>{savedAddress.name} · {savedAddress.phone}</small>}
         </section>
-        {!locationLoading && savedAddress && !serviceable && (
-          <p className={styles.errorText} role="status">Delivery is not available at this saved address. Choose another pin.</p>
+        {savedAddress && !serviceable && (
+          <p className={styles.errorText} role="status">Delivery is not available at this address. Choose another pin.</p>
         )}
         {savedAddress && !savedAddress.house.trim() && (
           <p className={styles.errorText} role="status">Add a flat, house, or room number to this address before placing your order.</p>
@@ -776,7 +579,6 @@ export default function CheckoutPanel({ onOrderPlaced }) {
           />
         )}
 
-        {profileWarning && <p className={styles.errorText} role="status">{profileWarning}</p>}
         {unavailable && lines.length > 0 && (
           <p className={styles.errorText} role="alert">Remove unavailable or price-on-request items before checkout.</p>
         )}
@@ -825,141 +627,129 @@ export default function CheckoutPanel({ onOrderPlaced }) {
 
   return (
     <main className={`${styles.locationScreen} customerTheme`}>
-      <MapPicker
-        center={mapCenter}
-        onCenterChange={updateMapCenter}
-        onDraggingChange={setMapDragging}
-        dragging={mapDragging}
-      />
-      <header className={styles.locationHeader}>
+      <div className={styles.locationMap}>
+        <MapPicker
+          center={mapCenter}
+          onCenterChange={updateMapCenter}
+        />
+        <header className={styles.locationHeader}>
+          <button
+            type="button"
+            className={styles.backButton}
+            onClick={() => setStep("confirm")}
+            aria-label="Back to order summary"
+          >
+            ‹
+          </button>
+          <h1>Set delivery location</h1>
+        </header>
         <button
           type="button"
-          className={styles.backButton}
-          onClick={() => setStep("confirm")}
-          aria-label="Back to order summary"
+          className={styles.currentLocation}
+          onClick={useCurrentLocation}
+          disabled={locationBusy}
         >
-          ‹
+          <span aria-hidden="true">◎</span>
+          {locationBusy ? "Finding location…" : "Use my current location"}
         </button>
-        <h1>Confirm delivery location</h1>
-      </header>
-
-      <div className={styles.searchArea}>
-        <div className={styles.searchBox}>
-          <span aria-hidden="true">⌕</span>
-          <input
-            ref={searchInput}
-            type="search"
-            value={searchValue}
-            onChange={(event) => setSearchValue(event.target.value)}
-            placeholder="Search for area, street name…"
-            aria-label="Search for area or street"
-            aria-expanded={searchResults.length > 0}
-            aria-controls="place-suggestions"
-          />
-          {searchBusy && <span className={styles.searchSpinner} aria-label="Searching" />}
-        </div>
-        {(searchResults.length > 0 || searchError) && (
-          <div className={styles.searchDropdown} id="place-suggestions" role="listbox">
-            {searchResults.map((place, index) => (
-              <button
-                type="button"
-                role="option"
-                aria-selected="false"
-                key={`${place.latitude}-${place.longitude}-${index}`}
-                onClick={() => chooseSearchResult(place)}
-              >
-                <strong>{place.name}</strong>
-                <span>{place.shortAddress}</span>
-              </button>
-            ))}
-            {searchError && <p role="status">{searchError}</p>}
-          </div>
-        )}
       </div>
-
-      <button
-        type="button"
-        className={styles.currentLocation}
-        onClick={useCurrentLocation}
-        disabled={locationBusy}
-      >
-        <span aria-hidden="true">◎</span>
-        {locationBusy ? "Finding your location…" : "Use current location"}
-      </button>
 
       <section className={styles.locationCard} aria-live="polite">
         <div className={styles.orderContext}>
           <span><strong>Your order</strong> · {itemCount} {itemCount === 1 ? "item" : "items"} · {formatCurrency(total)}</span>
           <button type="button" onClick={() => setStep("confirm")}>Back to order</button>
         </div>
-        <span className={styles.cardLabel}>Delivering your order to</span>
+        <span className={styles.cardLabel}>Tap the map or drag the pin to your exact location</span>
         {locationLoading ? (
-          <div className={styles.skeletonBlock} aria-label="Loading address">
-            <i /><i /><i />
+          <div className={styles.skeletonBlock} aria-label="Looking up the selected area">
+            <i /><i />
           </div>
         ) : locationError ? (
-          <p className={styles.locationError}>{locationError}</p>
+          <p className={styles.locationError}>
+            Could not identify the area automatically. Enter it below to continue.
+          </p>
+        ) : location ? (
+          <p className={styles.addressPreview}>{location.fullAddress || location.shortAddress}</p>
         ) : (
-          <>
-            <div className={styles.areaRow}>
-              <strong>{location?.name || "Selected area"}</strong>
-              <button type="button" onClick={() => searchInput.current?.focus()}>Change</button>
-            </div>
-            <p className={styles.addressPreview}>{location?.fullAddress || location?.shortAddress}</p>
-          </>
+          <p className={styles.addressPreview}>Use current location or choose a point on the map.</p>
         )}
-        {!locationLoading && !locationError && location && (
+        {locationSelected && (
           <p className={serviceable ? styles.serviceAvailable : styles.serviceUnavailable}>
             {serviceable ? "Delivery available here" : "We don't deliver here yet"}
           </p>
         )}
-        {profileAddresses.length > 0 && (
-          <label className={styles.savedAddressPicker}>
-            <span>Saved address</span>
-            <select
-              value={selectedProfileAddress}
-              onChange={(event) => chooseProfileAddress(event.target.value)}
-            >
-              <option value="">Choose on map</option>
-              {profileAddresses.map((address, index) => (
-                <option value={String(index)} key={`${address.type}-${address.area}-${index}`}>
-                  {profileAddressTitle(address, index)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {pendingProfileAddress && !Number.isFinite(pendingProfileAddress.lat) && (
-          <p className={styles.savedAddressNotice}>
-            Confirm the map pin for {pendingProfileAddress.area} before continuing.
-          </p>
-        )}
+        <label className={styles.floatingField}>
+          <input
+            id="checkout-house"
+            autoComplete="address-line1"
+            value={addressDraft.house}
+            onChange={(event) => setAddressDraft((current) => ({ ...current, house: event.target.value }))}
+            placeholder=" "
+            maxLength={120}
+          />
+          <span>House / apartment / building *</span>
+        </label>
+        <label className={styles.floatingField}>
+          <input
+            id="checkout-area"
+            autoComplete="address-level2"
+            value={addressDraft.area}
+            onChange={(event) => {
+              areaWasEdited.current = true;
+              setAddressDraft((current) => ({ ...current, area: event.target.value }));
+            }}
+            placeholder=" "
+            maxLength={120}
+          />
+          <span>Area / locality *</span>
+        </label>
+        <label className={styles.floatingField}>
+          <input
+            id="checkout-landmark"
+            value={addressDraft.landmark}
+            onChange={(event) => setAddressDraft((current) => ({ ...current, landmark: event.target.value }))}
+            placeholder=" "
+            maxLength={120}
+          />
+          <span>Nearby landmark (optional)</span>
+        </label>
+        <label className={styles.floatingField}>
+          <input
+            id="checkout-name"
+            autoComplete="name"
+            value={addressDraft.name}
+            onChange={(event) => setAddressDraft((current) => ({ ...current, name: event.target.value }))}
+            placeholder=" "
+            maxLength={80}
+          />
+          <span>Receiver name *</span>
+        </label>
+        <label className={styles.floatingField}>
+          <input
+            id="checkout-phone"
+            type="tel"
+            inputMode="numeric"
+            autoComplete="tel"
+            value={addressDraft.phone}
+            onChange={(event) => setAddressDraft((current) => ({
+              ...current,
+              phone: event.target.value.replace(/\D/g, "").slice(0, 10)
+            }))}
+            placeholder=" "
+            maxLength={10}
+          />
+          <span>Phone number *</span>
+        </label>
         <button
           type="button"
           className={styles.primaryButton}
-          disabled={!serviceable}
-          onClick={() => {
-            if (!serviceable) return;
-            setStep("address");
-          }}
+          disabled={!serviceable || locationLoading}
+          onClick={confirmLocation}
         >
-          Confirm location &amp; proceed
+          Confirm address &amp; continue
         </button>
       </section>
 
-      {step === "address" && (
-        <div className={styles.sheetBackdrop} role="presentation">
-          <AddressSheet
-            location={location}
-            initialAddress={pendingProfileAddress || savedAddress}
-            profileName={profileName}
-            profilePhone={profilePhone}
-            onBack={() => setStep("location")}
-            onSave={saveAddress}
-            onToast={setToast}
-          />
-        </div>
-      )}
       {toast && <div className={styles.toast} role="alert">{toast}</div>}
     </main>
   );

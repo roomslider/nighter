@@ -1,11 +1,19 @@
 .locationScreen {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: min(100%, 480px);
-  height: 100svh;
-  min-height: 560px;
+  min-height: 100svh;
   margin: 0 auto;
-  overflow: hidden;
+  overflow: visible;
   background: var(--night);
+}
+
+.locationMap {
+  position: relative;
+  flex: 0 0 44svh;
+  min-height: 260px;
+  max-height: 420px;
 }
 
 .mapFrame {
@@ -30,53 +38,30 @@
   color: var(--muted);
 }
 
-.fixedPin {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  z-index: 2;
-  display: grid;
-  justify-items: center;
-  transform: translate(-50%, -100%);
-  pointer-events: none;
-  transition: transform .18s ease;
+.mapMarker {
+  border: 0;
+  background: transparent;
 }
 
-.pinRaised { transform: translate(-50%, calc(-100% - 13px)); }
-
-.pinHead {
-  position: relative;
-  width: 29px;
-  height: 29px;
+.mapMarker > span {
+  display: block;
+  width: 30px;
+  height: 30px;
   border: 2px solid var(--text);
   border-radius: 50% 50% 50% 0;
   background: linear-gradient(100deg, var(--orange), var(--purple));
-  box-shadow: 0 3px 12px #0009;
+  box-shadow: 0 3px 12px #0009, 0 0 0 5px #ff8a1f33;
   transform: rotate(-45deg);
 }
 
-.pinHead::after {
-  position: absolute;
-  inset: 7px;
+.mapMarker > span::after {
+  display: block;
+  width: 10px;
+  height: 10px;
+  margin: 8px;
   border-radius: 50%;
   background: var(--surface);
   content: "";
-}
-
-.pinTooltip {
-  position: absolute;
-  bottom: calc(100% + 10px);
-  width: max-content;
-  max-width: min(300px, calc(100vw - 52px));
-  padding: 8px 11px;
-  border: 1px solid #45404e;
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 8px 20px #0009;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 700;
-  text-align: center;
 }
 
 .locationHeader,
@@ -99,8 +84,7 @@
 }
 
 .locationHeader h1,
-.confirmHeader h1,
-.sheetHeader h1 {
+.confirmHeader h1 {
   min-width: 0;
   margin: 0;
   font-size: 18px;
@@ -124,71 +108,16 @@
 }
 
 .backButton:focus-visible,
-.searchBox:focus-within,
 .primaryButton:focus-visible,
 .currentLocation:focus-visible {
   outline: 2px solid var(--orange);
   outline-offset: 2px;
 }
 
-.searchArea {
-  position: absolute;
-  top: calc(82px + env(safe-area-inset-top, 0px));
-  left: 16px;
-  z-index: 4;
-  width: calc(100% - 32px);
-}
-
-.searchBox {
-  display: flex;
-  min-height: 50px;
-  align-items: center;
-  gap: 10px;
-  padding: 0 14px;
-  border: 1px solid #45404e;
-  border-radius: 13px;
-  background: var(--surface);
-  box-shadow: 0 8px 22px #0009;
-}
-
-.searchBox > span:first-child { color: var(--muted); font-size: 22px; }
-.searchBox input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 14px; }
-.searchBox input::placeholder { color: var(--muted); opacity: 1; }
-.searchSpinner { width: 17px; height: 17px; flex: 0 0 17px; border: 2px solid #45404e; border-top-color: var(--orange); border-radius: 50%; animation: spin .7s linear infinite; }
-
-.searchDropdown {
-  display: grid;
-  max-height: 240px;
-  overflow-y: auto;
-  margin-top: 6px;
-  border: 1px solid #45404e;
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow: 0 12px 30px #0009;
-}
-
-.searchDropdown button {
-  display: grid;
-  gap: 3px;
-  min-height: 56px;
-  padding: 10px 13px;
-  border: 0;
-  border-bottom: 1px solid #302b3b;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.searchDropdown button:last-of-type { border-bottom: 0; }
-.searchDropdown button:hover, .searchDropdown button:focus-visible { background: #241b2a; outline: 0; }
-.searchDropdown button span, .searchDropdown p { margin: 0; color: var(--muted); font-size: 12px; }
-.searchDropdown p { padding: 12px; }
-
 .currentLocation {
   position: absolute;
   right: 16px;
-  bottom: calc(326px + env(safe-area-inset-bottom, 0px));
+  bottom: 14px;
   z-index: 3;
   display: flex;
   min-height: 42px;
@@ -209,25 +138,20 @@
 .currentLocation:disabled { opacity: .7; cursor: wait; }
 
 .locationCard {
-  position: absolute;
-  right: 12px;
-  bottom: calc(65px + env(safe-area-inset-bottom, 0px));
-  left: 12px;
+  position: relative;
   z-index: 3;
   display: grid;
-  gap: 8px;
-  padding: 14px;
+  gap: 11px;
+  padding: 16px 16px calc(22px + env(safe-area-inset-bottom, 0px));
   border: 1px solid #553b61;
-  border-radius: 16px;
+  border-radius: 18px 18px 0 0;
   background: #18161ff2;
   box-shadow: 0 10px 28px #0009;
   backdrop-filter: blur(10px);
 }
 
 .cardLabel { color: var(--muted); font-size: 12px; }
-.areaRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.areaRow strong { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.areaRow button, .deliveryCardTitle button { flex: 0 0 auto; padding: 5px 8px; border: 0; background: transparent; color: #ffad5c; font-size: 13px; font-weight: 800; cursor: pointer; }
+.deliveryCardTitle button { flex: 0 0 auto; padding: 5px 8px; border: 0; background: transparent; color: #ffad5c; font-size: 13px; font-weight: 800; cursor: pointer; }
 .addressPreview { display: -webkit-box; min-height: 38px; overflow: hidden; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .serviceAvailable, .serviceUnavailable { width: max-content; max-width: 100%; margin: 0; padding: 5px 9px; border: 1px solid currentColor; border-radius: 999px; font-size: 12px; font-weight: 800; }
 .serviceAvailable { color: #8be0b3; }
@@ -261,36 +185,6 @@
 .primaryButton:disabled { background: #393440; color: #aaa2b1; cursor: not-allowed; }
 .secondaryButton { margin-top: 10px; border: 1px solid #302b3b; background: transparent; color: var(--text); }
 
-.sheetBackdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 6;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding-bottom: calc(65px + env(safe-area-inset-bottom, 0px));
-  background: #08070dcc;
-  backdrop-filter: blur(3px);
-}
-
-.addressSheet {
-  width: min(100%, 480px);
-  max-height: min(calc(92svh - 65px), 820px);
-  overflow-y: auto;
-  padding: 8px 16px calc(18px + env(safe-area-inset-bottom, 0px));
-  border: 1px solid #302b3b;
-  border-bottom: 0;
-  border-radius: 16px 16px 0 0;
-  background: var(--night);
-  box-shadow: 0 -12px 35px #0009;
-  animation: slideUp .24s ease-out;
-}
-
-.sheetHandle { width: 40px; height: 4px; margin: 0 auto 12px; border-radius: 99px; background: #45404e; }
-.sheetHeader { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-.sheetHeader h1 { font-size: 20px; }
-
-.addressSummary,
 .deliveryCard {
   display: grid;
   gap: 4px;
@@ -299,19 +193,6 @@
   border-radius: 13px;
   background: linear-gradient(115deg, #ff7a1b18, #7535aa24 70%), var(--surface);
 }
-
-.addressSummary strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.addressSummary span { display: -webkit-box; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.savedAddressPicker { display: grid; gap: 5px; margin-top: 6px; color: var(--muted); font-size: 11px; font-weight: 750; }
-.savedAddressPicker select { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid #45404e; border-radius: 9px; background: #100f16; color: var(--text); font-size: 13px; }
-.savedAddressPicker select:focus { border-color: var(--orange); outline: 2px solid #ff8a1f33; }
-.savedAddressNotice { margin: 0; color: #ffcf9f; font-size: 12px; }
-.addressForm { display: grid; gap: 11px; margin-top: 14px; }
-.addressTypes { min-width: 0; margin: 0; padding: 0; border: 0; }
-.addressTypes legend, .paymentMethods legend { margin-bottom: 8px; color: var(--muted); font-size: 12px; font-weight: 700; }
-.addressTypes > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.addressTypes button { min-width: 0; min-height: 40px; padding: 8px 6px; border: 1px solid #45404e; border-radius: 10px; background: var(--surface); color: var(--text); font-weight: 700; cursor: pointer; }
-.addressTypes .addressTypeSelected { border-color: var(--orange); background: #241b2a; color: #ffad5c; }
 
 .floatingField { position: relative; display: block; min-width: 0; }
 .floatingField input { width: 100%; min-height: 54px; padding: 21px 12px 8px; border: 1px solid #45404e; border-radius: 10px; outline: 0; background: var(--surface); color: var(--text); font-size: 15px; }
@@ -379,7 +260,7 @@
 .bill .grandTotal { margin-top: 3px; padding-top: 10px; border-top: 1px solid #302b3b; color: var(--text); font-size: 15px; font-weight: 800; }
 
 .paymentMethods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; padding: 0; border: 0; }
-.paymentMethods legend { grid-column: 1 / -1; }
+.paymentMethods legend { grid-column: 1 / -1; margin-bottom: 8px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .paymentMethods label { display: flex; min-height: 48px; align-items: center; gap: 8px; padding: 10px; border: 1px solid #45404e; border-radius: 10px; background: var(--surface); font-size: 12px; cursor: pointer; }
 .paymentMethods input { width: 17px; height: 17px; margin: 0; accent-color: var(--orange); }
 
@@ -433,9 +314,7 @@
   font-size: 13px;
 }
 
-@keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { to { opacity: .45; } }
-@keyframes slideUp { from { transform: translateY(28px); opacity: .6; } to { transform: translateY(0); opacity: 1; } }
 
 .confirmScreen {
   width: min(100% - 24px, 680px);
@@ -480,9 +359,6 @@
 .addressTag { color: var(--customer-accent-strong); }
 .deliveryCard p { margin: 8px 0; color: var(--customer-text); font-size: 13px; }
 .deliveryCard small { color: var(--customer-muted); }
-.savedAddressPicker { color: var(--customer-muted); }
-.savedAddressPicker select { border-color: var(--customer-border); background: var(--customer-raised); color: var(--customer-text); }
-.savedAddressNotice { color: var(--customer-accent-strong); }
 .orderItems { gap: 9px; }
 .orderItem { padding: 12px; }
 .orderItemInfo strong { color: var(--customer-text); }
@@ -559,8 +435,7 @@
 .emptyCart { border-color: var(--customer-border); background: var(--customer-surface); }
 .locationScreen.customerTheme { background: var(--customer-bg); color: var(--customer-text); }
 .locationScreen.customerTheme .locationHeader,
-.locationScreen.customerTheme .locationCard,
-.locationScreen.customerTheme .searchBox {
+.locationScreen.customerTheme .locationCard {
   border-color: var(--customer-border);
   background: var(--customer-surface);
   color: var(--customer-text);
@@ -569,6 +444,19 @@
 .locationScreen.customerTheme .locationCard strong { color: var(--customer-text); }
 .locationScreen.customerTheme .locationCard p,
 .locationScreen.customerTheme .cardLabel { color: var(--customer-muted); }
+.locationScreen.customerTheme .currentLocation {
+  border-color: var(--customer-border);
+  background: var(--customer-surface);
+  color: var(--customer-text);
+}
+.locationScreen.customerTheme .floatingField input {
+  border-color: var(--customer-border);
+  background: var(--customer-raised);
+  color: var(--customer-text);
+}
+.locationScreen.customerTheme .floatingField > span { color: var(--customer-muted); }
+.locationScreen.customerTheme .primaryButton { background: var(--customer-accent); color: #241608; }
+.locationScreen.customerTheme .primaryButton:disabled { background: #39434a; color: #a0adb2; }
 
 @media (min-width: 700px) {
   .confirmScreen { padding-top: 26px; }
@@ -576,9 +464,8 @@
 }
 
 @media (max-height: 680px) {
-  .currentLocation { bottom: calc(318px + env(safe-area-inset-bottom, 0px)); }
-  .locationCard { gap: 6px; padding: 11px; }
-  .addressSheet { max-height: 96svh; }
+  .locationMap { flex-basis: 40svh; }
+  .locationCard { gap: 8px; padding: 12px 14px calc(18px + env(safe-area-inset-bottom, 0px)); }
 }
 
 @media (min-width: 481px) {
@@ -590,10 +477,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pinHead,
-  .searchSpinner,
-  .skeletonBlock i,
-  .addressSheet {
+  .skeletonBlock i {
     animation-duration: .01ms;
     animation-iteration-count: 1;
     transition-duration: .01ms;

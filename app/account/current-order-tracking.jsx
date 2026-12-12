@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import DeliveryTracker, { DeliveryRiderCard } from "./delivery-tracker";
+import OrderNotificationsPrompt from "./order-notifications-prompt";
 import OrderChat from "../chat/order-chat";
 import OrderReview from "../reviews/order-review";
 import { getOrderUpdateCopy } from "../../lib/order-update-copy.js";
@@ -51,6 +52,9 @@ export default function CurrentOrderTracking({
   session,
   authReady,
   ordersReady,
+  pushEnabled,
+  pushBusy,
+  onEnableNotifications,
   message,
   notice
 }) {
@@ -147,6 +151,11 @@ export default function CurrentOrderTracking({
             </section>
           ) : order ? (
             <>
+              <OrderNotificationsPrompt
+                enabled={pushEnabled}
+                busy={pushBusy}
+                onEnable={onEnableNotifications}
+              />
               {order.status === "rejected" && order.rejection_reason && (
                 <p className="portal-error">Order rejected: {order.rejection_reason}</p>
               )}

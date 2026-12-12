@@ -1,0 +1,49 @@
+.prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 13px;
+  border: 1px solid var(--customer-accent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--customer-accent) 9%, var(--customer-surface));
+  color: var(--customer-text);
+}
+
+.copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.copy strong { font-size: 13px; }
+.copy p { margin: 0; color: var(--customer-muted); font-size: 11px; line-height: 1.4; }
+
+.enableButton {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--customer-accent);
+  color: #241608;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.enabled {
+  border-color: color-mix(in srgb, var(--customer-success) 45%, var(--customer-border));
+  background: color-mix(in srgb, var(--customer-success) 8%, var(--customer-surface));
+}
+
+.enabledBadge {
+  flex: 0 0 auto;
+  color: var(--customer-success);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+@media (max-width: 380px) {
+  .prompt { align-items: flex-start; flex-direction: column; }
+}
