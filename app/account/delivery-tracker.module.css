@@ -29,6 +29,34 @@
   font-size: 13px;
 }
 
+.statusOnly {
+  min-height: 120px;
+  align-content: center;
+  padding: 18px;
+  border: 1px solid var(--customer-border);
+  border-radius: 16px;
+  background: var(--customer-raised);
+}
+
+.immersiveStatus {
+  font-size: 15px;
+}
+
+.statusOnlyLoading {
+  display: grid;
+  min-height: 120px;
+  place-items: center;
+  padding: 18px;
+  color: var(--customer-muted);
+}
+
+.deliveryOtp {
+  padding: 9px 11px;
+  border: 1px solid var(--customer-accent);
+  border-radius: 10px;
+  color: var(--customer-text);
+}
+
 .status p {
   margin: 0;
 }
@@ -104,6 +132,7 @@
 }
 
 .immersive.compact .status { display: none; }
+.statusOnly.immersive.compact .status { display: grid; }
 
 .riderCard {
   position: relative;

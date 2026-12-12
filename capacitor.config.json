@@ -1,0 +1,15 @@
+{
+  "appId": "in.nighters.app",
+  "appName": "Nighters",
+  "webDir": "public",
+  "server": {
+    "url": "https://nighters.in/staff-app",
+    "cleartext": false,
+    "allowNavigation": ["nighters.in", "www.nighters.in"]
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["alert", "badge", "sound"]
+    }
+  }
+}

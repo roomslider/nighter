@@ -37,8 +37,14 @@ export async function GET(request) {
         .eq("order_id", orderId)
         .maybeSingle();
       if (error) throw error;
+      const { data: itemRatings, error: itemRatingsError } = await supabase
+        .from("order_item_reviews")
+        .select("menu_item_id,rating")
+        .eq("order_id", orderId);
+      if (itemRatingsError) throw itemRatingsError;
       return Response.json({
         review,
+        itemRatings: itemRatings || [],
         eligible: workflowStatus(order) === "delivered"
       }, { headers: { "Cache-Control": "no-store" } });
     }
@@ -49,21 +55,8 @@ export async function GET(request) {
       .order("created_at", { ascending: false })
       .limit(100);
     if (error) throw error;
-    const orderIds = [...new Set((reviews || []).map((review) => review.order_id))];
-    let orderNumbers = new Map();
-    if (orderIds.length) {
-      const { data: orders, error: orderError } = await supabase
-        .from("orders")
-        .select("id,order_number")
-        .in("id", orderIds);
-      if (orderError) throw orderError;
-      orderNumbers = new Map((orders || []).map((order) => [order.id, order.order_number]));
-    }
     return Response.json({
-      reviews: (reviews || []).map((review) => ({
-        ...review,
-        order_number: orderNumbers.get(review.order_id) || "Order"
-      }))
+      reviews: (reviews || []).map(({ id, rating, review }) => ({ id, rating, review }))
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Could not load reviews:", error.message);
@@ -81,13 +74,14 @@ export async function POST(request) {
   if (!orderId || !Number.isInteger(rating) || rating < 1 || rating > 5) {
     return jsonError("Choose a rating from 1 to 5.", 400);
   }
-  if (review.length > 1500) return jsonError("Reviews must be 1,500 characters or fewer.", 400);
+  if (review.length > 300) return jsonError("Reviews must be 300 characters or fewer.", 400);
+  if (!Array.isArray(input?.itemRatings)) return jsonError("Rate each item in your order.", 400);
 
   try {
     const supabase = getSupabaseAdmin();
     const { data: order, error: orderError } = await supabase
       .from("orders")
-      .select("id,customer_id,workflow_status,status")
+      .select("id,customer_id,workflow_status,status,items")
       .eq("id", orderId)
       .maybeSingle();
     if (orderError) throw orderError;
@@ -96,18 +90,49 @@ export async function POST(request) {
       return jsonError("You can review an order after it is delivered.", 409);
     }
 
-    const { data: saved, error } = await supabase
+    const itemIds = [...new Set((Array.isArray(order.items) ? order.items : [])
+      .map((item) => item?.menu_item_id)
+      .filter((id) => typeof id === "string"))];
+    const suppliedRatings = new Map();
+    for (const itemRating of input.itemRatings) {
+      if (typeof itemRating?.menuItemId !== "string" ||
+          !Number.isInteger(Number(itemRating.rating)) ||
+          Number(itemRating.rating) < 1 || Number(itemRating.rating) > 5 ||
+          !itemIds.includes(itemRating.menuItemId)) {
+        return jsonError("An item rating is invalid.", 400);
+      }
+      suppliedRatings.set(itemRating.menuItemId, Number(itemRating.rating));
+    }
+    if (suppliedRatings.size !== itemIds.length) {
+      return jsonError("Rate every item in your order.", 400);
+    }
+
+    const { data: existingReview, error: existingError } = await supabase
       .from("order_reviews")
-      .insert({
+      .select("id")
+      .eq("order_id", orderId)
+      .maybeSingle();
+    if (existingError) throw existingError;
+    const savedResult = existingReview
+      ? await supabase.from("order_reviews")
+          .update({ rating, review, updated_at: new Date().toISOString() })
+          .eq("id", existingReview.id)
+          .select("id,rating,review,staff_reply,created_at")
+          .single()
+      : await supabase.from("order_reviews")
+          .insert({ order_id: orderId, customer_id: access.user.id, rating, review })
+          .select("id,rating,review,staff_reply,created_at")
+          .single();
+    if (savedResult.error) throw savedResult.error;
+    const { error: itemRatingsError } = await supabase.from("order_item_reviews")
+      .upsert(itemIds.map((menuItemId) => ({
         order_id: orderId,
         customer_id: access.user.id,
-        rating,
-        review
-      })
-      .select("id,rating,review,staff_reply,created_at")
-      .single();
-    if (error?.code === "23505") return jsonError("You have already reviewed this order.", 409);
-    if (error) throw error;
+        menu_item_id: menuItemId,
+        rating: suppliedRatings.get(menuItemId)
+      })), { onConflict: "order_id,menu_item_id" });
+    if (itemRatingsError) throw itemRatingsError;
+    const saved = savedResult.data;
     return Response.json({ review: saved }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Could not save order review:", error.message);

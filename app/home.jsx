@@ -8,12 +8,17 @@ import { useCart, useMenu, useMenuItemUpdater } from "./app-providers";
 import { createBrowserClient } from "@supabase/ssr";
 import { dashboardPathForRole } from "../lib/role-routing.js";
 import { uploadMenuImage } from "../lib/cloudinary-upload.js";
-import { deliveryFeeForSubtotal, FREE_DELIVERY_THRESHOLD_INR } from "../lib/order-pricing.js";
 import { formatNominatimLocation } from "../lib/geocoding.js";
-import GoogleOneTap from "./auth/google-one-tap";
 
 const FOOD_ART = ["🥟", "🍔", "🌯", "🥪", "🍫", "🍜", "🍝", "🍟", "🥟", "🧀", "🍕", "🍫", "🥖", "🥤", "☕", "🍱"];
 const CATEGORY_ART = ["🌙", "🍜", "🥪", "🍟", "🍰", "🥤", "🍔", "✨"];
+const CRAVING_CARD_MESSAGES = [
+  { eyebrow: "CRAVINGS? SAY LESS.", headline: "Midnight munchies? Bet.", tagline: "Night Rider's on the way, no cap 🔥" },
+  { eyebrow: "HUNGRY? IT'S GIVING...", headline: "Main-character munchies.", tagline: "Night Rider understood the assignment 💅" },
+  { eyebrow: "LOWKEY HUNGRY?", headline: "Highkey need a snack.", tagline: "Night Rider coming in clutch 🔥" },
+  { eyebrow: "SNACK ATTACK? VALID.", headline: "It's a whole mood.", tagline: "Night Rider's got the vibes, fr." },
+  { eyebrow: "CRAVING HOURS? SLAY.", headline: "Midnight snack era.", tagline: "Night Rider on the way, no cap 🚀" }
+];
 
 function itemPrice(item, line) {
   return (item.price || 0) + (line?.cheese ? 19 : 0) + (line?.paneer ? 19 : 0);
@@ -31,13 +36,11 @@ export default function NightersHome() {
   const [search, setSearch] = useState("");
   const searchInputRef = useRef(null);
   const cartBarRef = useRef(null);
-  const deliverySparkleTimerRef = useRef(null);
+  const [cravingMessageIndex, setCravingMessageIndex] = useState(0);
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedItem, setSelectedItem] = useState(null);
   const [detailImageError, setDetailImageError] = useState(false);
   const [cartPulse, setCartPulse] = useState(0);
-  const [deliverySparkleKey, setDeliverySparkleKey] = useState(0);
-  const [showDeliverySparkle, setShowDeliverySparkle] = useState(false);
   const [editingMenuItem, setEditingMenuItem] = useState(null);
   const [editPrice, setEditPrice] = useState("");
   const [editDescription, setEditDescription] = useState("");
@@ -52,13 +55,21 @@ export default function NightersHome() {
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [addressLoadError, setAddressLoadError] = useState("");
   const [showWelcome, setShowWelcome] = useState(false);
-  const [supabase, setSupabase] = useState(null);
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
-  const [authMessage, setAuthMessage] = useState("");
   const [currentOrder, setCurrentOrder] = useState(null);
   const [floatingMode, setFloatingMode] = useState("track");
   const floatingTouchStartRef = useRef(null);
+  const cravingMessage = CRAVING_CARD_MESSAGES[cravingMessageIndex];
+
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = window.setInterval(() => {
+      setCravingMessageIndex((index) => (index + 1) % CRAVING_CARD_MESSAGES.length);
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     function focusMenuSearch() {
       searchInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -74,19 +85,13 @@ export default function NightersHome() {
     const item = menu.flatMap((category) => category.items).find((entry) => entry.id === line.id);
     return total + (item ? itemPrice(item, line) * line.quantity : 0);
   }, 0);
-  const deliveryFee = deliveryFeeForSubtotal(subtotal);
-  const orderTotal = itemCount ? subtotal + deliveryFee : 0;
-  const freeDeliveryRemaining = Math.max(0, FREE_DELIVERY_THRESHOLD_INR - subtotal);
-  const deliveryProgress = Math.min(100, subtotal / FREE_DELIVERY_THRESHOLD_INR * 100);
+  const orderTotal = itemCount ? subtotal : 0;
   const cartBarEmpty = !cartLoaded || itemCount === 0;
   const floatingBarEmpty = !currentOrder && cartBarEmpty;
   const selectedArtIndex = selectedItem
     ? Math.max(0, menu.flatMap((category) => category.items).findIndex((item) => item.id === selectedItem.id)) % FOOD_ART.length
     : 0;
 
-  useEffect(() => () => {
-    if (deliverySparkleTimerRef.current !== null) window.clearTimeout(deliverySparkleTimerRef.current);
-  }, []);
   const filteredMenu = useMemo(() => {
     const query = search.trim().toLowerCase();
     return menu
@@ -192,7 +197,6 @@ export default function NightersHome() {
       return;
     }
     const client = createBrowserClient(url, key);
-    setSupabase(client);
     client.auth.getSession().then(({ data, error }) => {
       if (error) console.warn("Could not check the saved sign-in session.", error);
       setSession(data.session);
@@ -387,14 +391,6 @@ export default function NightersHome() {
     if (delta > 0) {
       flyToCart(trigger);
       setCartPulse((pulse) => pulse + 1);
-      const addedSubtotal = itemPrice(item, line) * delta;
-      if (subtotal < FREE_DELIVERY_THRESHOLD_INR &&
-          subtotal + addedSubtotal >= FREE_DELIVERY_THRESHOLD_INR) {
-        setDeliverySparkleKey((key) => key + 1);
-        setShowDeliverySparkle(true);
-        if (deliverySparkleTimerRef.current !== null) window.clearTimeout(deliverySparkleTimerRef.current);
-        deliverySparkleTimerRef.current = window.setTimeout(() => setShowDeliverySparkle(false), 900);
-      }
     }
   }
 
@@ -405,7 +401,7 @@ export default function NightersHome() {
 
   function openMenuEditor(item) {
     setEditingMenuItem(item);
-    setEditPrice(item.price === null ? "" : String(item.price));
+    setEditPrice(item.basePrice == null ? "" : String(item.basePrice));
     setEditDescription(item.description || "");
     setEditQuoteOnly(item.quoteOnly);
     setEditImageFile(null);
@@ -447,7 +443,10 @@ export default function NightersHome() {
       updateMenuItem({
         id: result.item.id,
         description: result.item.description,
-        price: result.item.price_inr,
+        basePrice: result.item.base_price_inr ?? result.item.price_inr,
+        price: result.item.display_price_inr ?? result.item.price_inr,
+        markupPrice: (result.item.display_price_inr ?? result.item.price_inr) -
+          (result.item.base_price_inr ?? result.item.price_inr),
         quoteOnly: result.item.quote_only,
         imageUrl: result.item.image_url || ""
       });
@@ -514,12 +513,6 @@ export default function NightersHome() {
 
   return (
     <div className={`${styles.home} customerTheme`}>
-      <GoogleOneTap
-        supabase={supabase}
-        enabled={authReady && !session}
-        onMessage={setAuthMessage}
-      />
-      {authMessage && !showWelcome && <p className={styles.signInMessage} role="status">{authMessage}</p>}
       <header className={styles.header}>
         <div className={styles.headerTop}>
           <Link className={styles.brand} href="/" aria-label="Nighters home">
@@ -639,10 +632,19 @@ export default function NightersHome() {
       </div>
 
       <section className={styles.offerRail} aria-label="Delivery offers">
+        <article className={`${styles.offerCard} ${styles.offerCravings}`}>
+          <div className={styles.cravingContent} key={cravingMessageIndex}>
+            <span>{cravingMessage.eyebrow}</span>
+            <strong>{cravingMessage.headline}</strong>
+            <small>{cravingMessage.tagline}</small>
+          </div>
+        </article>
         <article className={`${styles.offerCard} ${styles.offerDelivery}`}>
-          <span>FREE DELIVERY</span>
-          <strong>On orders of ₹199 or more</strong>
-          <small>{freeDeliveryRemaining ? `₹${freeDeliveryRemaining} away on your current cart` : "Unlocked on your current cart"}</small>
+          <span>INSTANT DELIVERY</span>
+          <strong>On orders of ₹99 or more</strong>
+          <small className={styles.nightRider}>
+            NIGHT RIDER <span className={styles.nightRiderFlame} aria-hidden="true">🔥</span>
+          </small>
         </article>
         <article className={`${styles.offerCard} ${styles.offerCoupon}`}>
           <span>GOT A COUPON?</span>
@@ -736,7 +738,7 @@ export default function NightersHome() {
 
       <Link
         ref={cartBarRef}
-        className={`${styles.cartBar} ${floatingMode === "track" && currentOrder ? styles.trackBar : ""} ${floatingMode === "cart" && freeDeliveryRemaining === 0 ? styles.cartBarUnlocked : ""}`}
+        className={`${styles.cartBar} ${floatingMode === "track" && currentOrder ? styles.trackBar : ""} ${floatingMode === "cart" && itemCount ? styles.cartBarUnlocked : ""}`}
         href={floatingMode === "track" && currentOrder ? "/current-order" : "/cart"}
         data-empty={floatingBarEmpty}
         aria-hidden={floatingBarEmpty}
@@ -764,19 +766,6 @@ export default function NightersHome() {
             </>
           ) : (
             <>
-              <div
-                className={styles.deliveryProgress}
-                role="progressbar"
-                aria-label="Free delivery progress"
-                aria-valuemin={0}
-                aria-valuemax={FREE_DELIVERY_THRESHOLD_INR}
-                aria-valuenow={Math.min(subtotal, FREE_DELIVERY_THRESHOLD_INR)}
-              >
-                <span
-                  className={freeDeliveryRemaining === 0 ? styles.deliveryProgressUnlocked : ""}
-                  style={{ width: `${deliveryProgress}%` }}
-                />
-              </div>
               <div className={styles.cartBarSummary}>
                 <div className={styles.cartBarInfo}>
                   <div className={styles.cartBarTotal}>
@@ -786,16 +775,7 @@ export default function NightersHome() {
                     </span>
                     <strong>₹{orderTotal}</strong>
                   </div>
-                  <div className={`${styles.deliveryOffer} ${freeDeliveryRemaining === 0 ? styles.deliveryUnlocked : ""}`}>
-                    <span aria-live="polite">
-                      {freeDeliveryRemaining > 0
-                        ? `₹${freeDeliveryRemaining} to free delivery`
-                        : "Free delivery unlocked"}
-                    </span>
-                    {showDeliverySparkle && (
-                      <span className={styles.deliverySparkle} key={deliverySparkleKey} aria-hidden="true">✦ ✧ ✦</span>
-                    )}
-                  </div>
+                  <small>Delivery included</small>
                 </div>
                 <span className={styles.viewCart}>View cart <span aria-hidden="true">→</span></span>
               </div>
@@ -829,7 +809,18 @@ export default function NightersHome() {
                 : selectedItem.description || "Full ingredient details are not available yet.")}
             </p>
             {selectedItem.hasAddons && <p className={styles.detailCategory}>Optional add-ons: Cheese ₹19 · Paneer ₹19</p>}
-            <div className={styles.detailPrice}><span>Price</span><strong>{selectedItem.quoteOnly ? "Price on request" : `₹${selectedItem.price}`}</strong></div>
+            <div className={styles.detailPrice}>
+              <span>Price</span>
+              {selectedItem.quoteOnly ? <strong>Price on request</strong> : (
+                <strong>
+                  ₹{selectedItem.basePrice ?? selectedItem.price}
+                  {Number(selectedItem.markupPrice ?? (selectedItem.price - (selectedItem.basePrice ?? selectedItem.price))) > 0
+                    ? ` + ₹${selectedItem.markupPrice ?? (selectedItem.price - selectedItem.basePrice)} markup`
+                    : ""}
+                  {" = "}₹{selectedItem.price}
+                </strong>
+              )}
+            </div>
             {selectedItem.quoteOnly ? (
               <button className={styles.detailAction} type="button" onClick={() => enquire(selectedItem)}>Enquire about this item</button>
             ) : (
@@ -919,8 +910,7 @@ export default function NightersHome() {
             <span className={styles.kicker}>WELCOME TO NIGHTERS</span>
             <h2 id="welcome-title">Late-night cravings, meet your new favourite stop.</h2>
             <p>Nighters brings Indore comforting food, cakes and treats for the hours when cravings don’t wait. Pick what sounds good, add your delivery address and we’ll take it from there.</p>
-            <p className={styles.welcomeHint}>Google sign-in may appear automatically if it’s available in your browser. You can browse without signing in.</p>
-            {authMessage && <p className={styles.signInMessage} role="status">{authMessage}</p>}
+            <p className={styles.welcomeHint}>Browse the menu without signing in. We’ll ask you to verify your phone only when you place an order.</p>
             <div className={styles.welcomeActions}>
               <button type="button" onClick={dismissWelcome}>Explore the menu</button>
               <button
@@ -944,7 +934,8 @@ export default function NightersHome() {
 function ProductCard({ item, line, artIndex, isAdmin, onDetail, onEdit, onChange, onEnquire }) {
   const [imageError, setImageError] = useState(false);
   const categoryIndex = artIndex % FOOD_ART.length;
-  const price = item.quoteOnly ? "Price on request" : `₹${item.price}`;
+  const basePrice = item.basePrice ?? item.price;
+  const markupPrice = item.markupPrice ?? Math.max(0, item.price - basePrice);
   const declaredVeg = item.isVeg ?? item.is_veg ?? item.vegetarian;
   const declaredType = item.foodType ?? item.food_type;
   const foodType = typeof declaredVeg === "boolean"
@@ -970,7 +961,19 @@ function ProductCard({ item, line, artIndex, isAdmin, onDetail, onEdit, onChange
         <button className={styles.foodName} type="button" onClick={onDetail}>{item.name}</button>
         {item.description && <p className={styles.foodSummary}>{item.description}</p>}
         <div className={`${styles.foodCardFooter} ${item.quoteOnly ? styles.quoteFooter : ""}`}>
-          <span className={styles.foodPrice}>{price}</span>
+          <span className={styles.foodPrice}>
+            {item.quoteOnly ? "Price on request" : (
+              <>
+                <strong>₹{item.price}</strong>
+                <small>₹{basePrice} base + ₹{markupPrice} markup</small>
+              </>
+            )}
+          </span>
+          {!item.quoteOnly && (
+            <span className={styles.itemRating}>
+              {item.ratingCount > 0 ? `${Number(item.averageRating).toFixed(1)} ★` : "New"}
+            </span>
+          )}
           {line ? (
             <div className={styles.quantity}>
               <button type="button" onClick={(event) => onChange(-1, event.currentTarget)} aria-label={`Remove one ${item.name}`}>−</button>

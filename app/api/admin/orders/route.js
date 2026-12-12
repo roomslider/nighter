@@ -6,6 +6,7 @@ import {
   notifyCustomerOrderStatusSafely
 } from "../../../../lib/customer-push.js";
 import { sendStaffPush } from "../../../../lib/staff-push.js";
+import { readDeliveryOtp } from "../../../../lib/delivery-otp.js";
 import {
   ORDER_TRANSITIONS,
   canTransition,
@@ -34,7 +35,7 @@ export async function GET(request) {
     return jsonError("Order history offset is invalid.", 400);
   }
   let query = supabase.from("orders")
-    .select("id,order_number,customer_id,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,delivery_notes,items,subtotal_inr,gross_subtotal_inr,discount_inr,coupon_code,delivery_fee_inr,total_inr,payment_method,payment_status,status,workflow_status,rejection_reason,refund_status,refund_reference,refund_note,refund_updated_at,cod_cash_status,cod_cash_received_at,kitchen_settlement_status,kitchen_settled_at,rider_earning_inr,rider_payout_status,rider_paid_at,assigned_rider_id,rider_assignment_mode,created_at")
+    .select("id,order_number,customer_id,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,delivery_notes,items,subtotal_inr,gross_subtotal_inr,base_subtotal_inr,markup_inr,commission_inr,kitchen_earning_inr,platform_earning_inr,discount_inr,coupon_code,delivery_fee_inr,total_inr,payment_method,payment_status,status,workflow_status,rejection_reason,refund_status,refund_reference,refund_note,refund_updated_at,cod_cash_status,cod_cash_received_at,kitchen_settlement_status,kitchen_settled_at,rider_earning_inr,rider_payout_status,rider_paid_at,assigned_rider_id,rider_assignment_mode,estimated_ready_at,delivery_otp_ciphertext,delivery_otp_iv,delivery_otp_tag,created_at,delivered_at")
     .order("created_at", { ascending: false });
   if (status === "active") {
     query = query.not("workflow_status", "in", `("${closedStatuses.join('","')}")`).limit(100);
@@ -75,11 +76,20 @@ export async function GET(request) {
   }
 
   return Response.json({
-    orders: visibleOrders.map((order) => ({
-      ...order,
-      status: workflowStatus(order),
-      pending_rider_id: pendingRiderIds.get(order.id) || null
-    })),
+    orders: visibleOrders.map((order) => {
+      const { delivery_otp_ciphertext, delivery_otp_iv, delivery_otp_tag, ...safeOrder } = order;
+      const status = workflowStatus(order);
+      return {
+        ...safeOrder,
+        deliveryOtp: status === "out_for_delivery" ? readDeliveryOtp(order.id, {
+          ciphertext: delivery_otp_ciphertext,
+          iv: delivery_otp_iv,
+          tag: delivery_otp_tag
+        }) : null,
+        status,
+        pending_rider_id: pendingRiderIds.get(order.id) || null
+      };
+    }),
     ...(status === "history" ? { hasMore: hasMoreHistory } : {})
   }, { headers: { "Cache-Control": "no-store" } });
 }
@@ -87,6 +97,9 @@ export async function GET(request) {
 export async function PATCH(request) {
   const access = await requireAdmin(request);
   if (access.response) return access.response;
+  return jsonError("Admin order access is view-only. Order actions are disabled.", 403);
+  /* Kept below for legacy migration reference; all operational settlement actions
+     now use the daily Hisaab endpoint and cannot mutate an individual order. */
   const input = await readJson(request);
   if (typeof input?.orderId !== "string") return jsonError("Order ID is required.", 400);
 
@@ -291,9 +304,14 @@ export async function PATCH(request) {
       try {
         await sendStaffPush(supabase, [assignment.riderId], {
           title: "New delivery offer",
-          body: `Order ${assignment.orderNumber} · accept within 60 seconds`,
+          body: `Order ${assignment.orderNumber} · accept within 2 minutes`,
           url: "/rider",
-          tag: `rider-offer-${assignment.offerId}`
+          tag: `rider-offer-${assignment.offerId}`,
+          role: "rider",
+          type: "rider_offer",
+          offerId: assignment.offerId,
+          orderId: assignment.orderId,
+          expiresAt: assignment.expiresAt
         });
       } catch (pushError) {
         console.error("Could not notify the manually assigned rider:", pushError.message);
@@ -311,9 +329,14 @@ export async function PATCH(request) {
           try {
             await sendStaffPush(supabase, [data.riderId], {
               title: "New delivery offer",
-              body: `Order ${data.orderNumber} · accept within 60 seconds`,
+              body: `Order ${data.orderNumber} · accept within 2 minutes`,
               url: "/rider",
-              tag: `rider-offer-${data.offerId}`
+              tag: `rider-offer-${data.offerId}`,
+              role: "rider",
+              type: "rider_offer",
+              offerId: data.offerId,
+              orderId: data.orderId,
+              expiresAt: data.expiresAt
             });
           } catch (pushError) {
             console.error("Could not notify the next rider:", pushError.message);
@@ -398,7 +421,12 @@ export async function PATCH(request) {
           title: "New delivery offer",
           body: `Order ${data.orderNumber} · accept within 60 seconds`,
           url: "/rider",
-          tag: `rider-offer-${data.offerId}`
+          tag: `rider-offer-${data.offerId}`,
+          role: "rider",
+          type: "rider_offer",
+          offerId: data.offerId,
+          orderId: data.orderId,
+          expiresAt: data.expiresAt
         });
       }
     } catch (dispatchError) {

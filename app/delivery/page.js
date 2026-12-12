@@ -2,7 +2,7 @@ import LegalPage from "../legal-page.jsx";
 
 export const metadata = {
   title: "Delivery Policy",
-  description: "Delivery areas, fees, address requirements, and rider delivery information for Nighters orders in Indore.",
+  description: "Delivery areas, address requirements, and rider delivery information for Nighters orders in Indore.",
   alternates: { canonical: "/delivery" }
 };
 
@@ -14,12 +14,11 @@ export default function DeliveryPage() {
         Nighters currently accepts deliveries in serviceable areas of Indore. Delivery
         availability is confirmed using the location pin entered at checkout.
       </p>
-      <h2>Delivery fee and handoff</h2>
+      <h2>Delivery and handoff</h2>
       <p>
-        A ₹29 delivery fee applies when your items subtotal before coupon discounts is below ₹199.
-        Delivery is free at ₹199 or above, and the total is shown at checkout. Nighters arranges
-        delivery using its riders. Keep your phone available and provide accurate delivery
-        instructions so the rider can complete the handoff.
+        Delivery is included in the item prices shown in the menu; no separate delivery fee is
+        added at checkout. Nighters arranges delivery using its riders. Keep your phone available
+        and provide accurate delivery instructions so the rider can complete the handoff.
       </p>
       <h2>Delays or delivery problems</h2>
       <p>

@@ -5,6 +5,16 @@ import { jsonError, readJson } from "../../../../lib/http.js";
 export const runtime = "nodejs";
 
 const STAFF_ROLES = new Set(["admin", "kitchen", "rider"]);
+const REMOVABLE_STAFF_ROLES = new Set(["kitchen", "rider"]);
+const ACTIVE_RIDER_WORKFLOWS = [
+  "pending_payment",
+  "placed",
+  "accepted",
+  "preparing",
+  "ready",
+  "picked_up",
+  "out_for_delivery"
+];
 
 async function findUserByEmail(supabase, email) {
   const perPage = 100;
@@ -86,5 +96,73 @@ export async function PATCH(request) {
   } catch (error) {
     console.error("Could not update a staff role:", error.message);
     return jsonError("Could not update this account’s role.", 500);
+  }
+}
+
+export async function DELETE(request) {
+  const access = await requireAdmin(request);
+  if (access.response) return access.response;
+  const input = await readJson(request);
+  const userId = typeof input?.userId === "string" ? input.userId.trim() : "";
+  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(userId)) {
+    return jsonError("Choose a valid rider or kitchen account.", 400);
+  }
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: userResult, error: userError } = await supabase.auth.admin.getUserById(userId);
+    if (userError) throw userError;
+    const user = userResult.user;
+    if (!user) return jsonError("This staff account was not found.", 404);
+    const role = user.app_metadata?.role;
+    if (!REMOVABLE_STAFF_ROLES.has(role)) {
+      return jsonError("Only rider or kitchen access can be removed here.", 400);
+    }
+
+    if (role === "rider") {
+      const { data: activeOrders, error: orderError } = await supabase
+        .from("orders")
+        .select("id")
+        .eq("assigned_rider_id", userId)
+        .in("workflow_status", ACTIVE_RIDER_WORKFLOWS)
+        .limit(1);
+      if (orderError) throw orderError;
+      if (activeOrders?.length) {
+        return jsonError("Reassign or complete this rider’s active delivery before removing access.", 409);
+      }
+
+      const { data: activeOffers, error: offerError } = await supabase
+        .from("rider_order_offers")
+        .select("id")
+        .eq("rider_id", userId)
+        .eq("state", "offered")
+        .gt("expires_at", new Date().toISOString())
+        .limit(1);
+      if (offerError) throw offerError;
+      if (activeOffers?.length) {
+        return jsonError("Wait for or resolve this rider’s active delivery offer before removing access.", 409);
+      }
+
+      const { error: presenceError } = await supabase
+        .from("rider_presence")
+        .update({
+          online: false,
+          latitude: null,
+          longitude: null,
+          updated_at: new Date().toISOString()
+        })
+        .eq("rider_id", userId);
+      if (presenceError) throw presenceError;
+    }
+
+    const { error: roleError } = await supabase.auth.admin.updateUserById(userId, {
+      app_metadata: { ...user.app_metadata, role: "customer" }
+    });
+    if (roleError) throw roleError;
+
+    return Response.json({ removed: true, userId, role: "customer" });
+  } catch (error) {
+    console.error("Could not remove staff access:", error.message);
+    return jsonError("Could not remove this staff account’s access.", 500);
   }
 }

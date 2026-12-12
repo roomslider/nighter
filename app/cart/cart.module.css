@@ -23,6 +23,7 @@
 .lineInfo strong { font-size: 14px; }
 .lineInfo small { color: #a394aa; font-size: 11px; }
 .linePrice { color: #ff8a1f; font-size: 12px; font-weight: 700; }
+.priceBreakdown { color: #867d8c !important; }
 .suggestions { display: grid; gap: 10px; margin-top: 12px; padding: 14px; border: 1px solid #553b61; border-radius: 14px; background: linear-gradient(115deg, #ff7a1b18, #7535aa24 70%), #18161f; }
 .suggestionHeading { display: grid; gap: 4px; }
 .suggestionHeading strong { font-size: 14px; }

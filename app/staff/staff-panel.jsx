@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
+import { App } from "@capacitor/app";
+import { Capacitor, registerPlugin } from "@capacitor/core";
+import { PushNotifications } from "@capacitor/push-notifications";
 import DeliveryMap from "../maps/delivery-map";
 import OrderChat from "../chat/order-chat";
 import StaffReviews from "../reviews/staff-reviews";
@@ -11,12 +14,26 @@ const KITCHEN_NEXT = {
   accepted: "preparing",
   preparing: "ready"
 };
+const NativeStaff = registerPlugin("StaffNative");
 
+const KITCHEN_REJECTION_REASONS = ["Item unavailable", "Kitchen at capacity", "Restaurant closing soon"];
+const RIDER_REJECTION_REASONS = ["Too far", "Vehicle issue", "Already handling deliveries"];
 const KITCHEN_COLUMNS = [
   { key: "new", title: "New", statuses: ["placed"] },
   { key: "preparing", title: "Preparing", statuses: ["accepted", "preparing"] },
   { key: "ready", title: "Ready", statuses: ["ready"] }
 ];
+
+function distanceMeters(first, second) {
+  if (!first || !second) return Infinity;
+  const radians = (degrees) => degrees * Math.PI / 180;
+  const dLatitude = radians(second.latitude - first.latitude);
+  const dLongitude = radians(second.longitude - first.longitude);
+  const value = Math.sin(dLatitude / 2) ** 2 +
+    Math.cos(radians(first.latitude)) * Math.cos(radians(second.latitude)) *
+    Math.sin(dLongitude / 2) ** 2;
+  return 6_371_000 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
+}
 
 function coordinatesFrom(position) {
   return {
@@ -43,27 +60,41 @@ export default function StaffPanel({ role }) {
   const [supabase, setSupabase] = useState(null);
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
-  const [email, setEmail] = useState("");
   const [orders, setOrders] = useState([]);
+  const [daily, setDaily] = useState({ salesInr: 0, netEarningsInr: 0 });
+  const [adminPreview, setAdminPreview] = useState(false);
+  const [kitchenTab, setKitchenTab] = useState("orders");
+  const [prepMinutes, setPrepMinutes] = useState("10");
+  const [nativeAlertId, setNativeAlertId] = useState("");
+  const [nativeAlertRejectionReason, setNativeAlertRejectionReason] = useState(
+    role === "kitchen" ? "Item unavailable" : "Already handling deliveries"
+  );
+  const [kitchenRejectionReasons, setKitchenRejectionReasons] = useState({});
+  const [riderRejectionReasons, setRiderRejectionReasons] = useState({});
+  const [deliveryInputs, setDeliveryInputs] = useState({});
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [activeWatchOrder, setActiveWatchOrder] = useState("");
-  const [adminContactUrl, setAdminContactUrl] = useState(null);
   const [offers, setOffers] = useState([]);
   const [riderHistory, setRiderHistory] = useState([]);
   const [shiftActive, setShiftActive] = useState(false);
   const [kitchenSoundEnabled, setKitchenSoundEnabled] = useState(false);
   const [kitchenPushEnabled, setKitchenPushEnabled] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
+  const [nativePermissions, setNativePermissions] = useState(null);
   const [clock, setClock] = useState(Date.now());
   const watchIds = useRef(new Map());
   const lastPostedAt = useRef(new Map());
   const shiftWatchId = useRef(null);
   const lastPresencePostedAt = useRef(0);
   const alertAudio = useRef(null);
+  const nativeLocationActive = useRef(false);
+  const lastKnownCoordinates = useRef(null);
   const kitchenOrdersRef = useRef([]);
   const riderOffersRef = useRef([]);
   const notifiedIds = useRef(new Set());
+  const handledNativeActions = useRef(new Set());
+  const isNativeApp = Capacitor.isNativePlatform();
   const isKitchen = role === "kitchen";
   const expectedRole = isKitchen ? "kitchen" : "rider";
   const orderEndpoint = isKitchen ? "/api/kitchen/orders" : "/api/rider/orders";
@@ -105,6 +136,17 @@ export default function StaffPanel({ role }) {
     };
   }, []);
 
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("adminView") === "1";
+    setAdminPreview(requested && session?.user.app_metadata?.role === "admin");
+  }, [session]);
+
+  useEffect(() => {
+    if (!isNativeApp) return;
+    const params = new URLSearchParams(window.location.search);
+    setNativeAlertId(params.get(isKitchen ? "alertOrderId" : "alertOfferId") || "");
+  }, [isNativeApp, isKitchen]);
+
   async function api(path, options = {}) {
     const response = await fetch(path, {
       ...options,
@@ -120,24 +162,250 @@ export default function StaffPanel({ role }) {
     return body;
   }
 
-  async function loadOrders() {
-    if (session?.user.app_metadata?.role !== expectedRole) return;
+  async function refreshNativePermissions() {
+    if (!isNativeApp) return;
     try {
+      setNativePermissions(await NativeStaff.getPermissionStatus());
+    } catch (error) {
+      setMessage(`Could not check Android permissions: ${error.message}`);
+    }
+  }
+
+  async function openNativeSetting(setting) {
+    try {
+      await NativeStaff.openSetting({ setting });
+    } catch (error) {
+      setMessage(`Could not open Android settings: ${error.message}`);
+    }
+  }
+
+  async function requestRiderLocationPermission() {
+    try {
+      await NativeStaff.requestLocationPermission();
+    } catch (error) {
+      setMessage(error.message || "Could not request rider location permission.");
+      await openNativeSetting("location");
+    }
+    await refreshNativePermissions();
+  }
+
+  async function enableNativeNotifications() {
+    setBusy(true);
+    try {
+      const message = await enablePushNotifications();
+      setMessage(message);
+    } catch (error) {
+      setMessage(error.message || "Could not enable native notifications.");
+    } finally {
+      await refreshNativePermissions();
+      setBusy(false);
+    }
+  }
+
+  async function syncNativeFcmToken() {
+    const { token } = await NativeStaff.getFcmToken();
+    if (typeof token !== "string" || token.length < 20) {
+      throw new Error("Firebase did not return a registration token.");
+    }
+    await api("/api/staff/fcm-token", {
+      method: "POST",
+      body: JSON.stringify({ token })
+    });
+  }
+
+  async function startNativeRiderTracking(coordinates) {
+    const nativeSession = await api("/api/rider/native-session", {
+      method: "POST",
+      body: JSON.stringify({})
+    });
+    await NativeStaff.startRiderLocation({
+      role: "rider",
+      sessionToken: nativeSession.token,
+      latitude: coordinates.latitude,
+      longitude: coordinates.longitude
+    });
+    nativeLocationActive.current = true;
+    if (shiftWatchId.current !== null) navigator.geolocation?.clearWatch(shiftWatchId.current);
+    shiftWatchId.current = null;
+  }
+
+  async function resumeNativeRiderTracking() {
+    if (!isNativeApp || isKitchen || !shiftActive) return;
+    try {
+      const presence = await api("/api/rider/presence");
+      if (!presence.online) {
+        nativeLocationActive.current = false;
+        await NativeStaff.stopRiderLocation().catch(() => {});
+        setShiftActive(false);
+        setMessage("The rider shift is offline. Start a new shift to resume tracking.");
+        return;
+      }
+      const coordinates = presence.location || lastKnownCoordinates.current;
+      if (!coordinates) return;
+      lastKnownCoordinates.current = coordinates;
+      await startNativeRiderTracking(coordinates);
+    } catch (error) {
+      nativeLocationActive.current = false;
+      if (navigator.geolocation && shiftWatchId.current === null) watchRiderPresence();
+      setMessage(`Background location could not resume: ${error.message}`);
+    }
+  }
+
+  async function handleNativeOfferAction(url) {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return;
+    }
+    if (parsed.protocol !== "nighters:") return;
+    const isRiderAction = parsed.hostname === "rider-offer";
+    const isKitchenAction = parsed.hostname === "kitchen-order";
+    const offerId = parsed.searchParams.get("offerId");
+    const orderId = parsed.searchParams.get("orderId");
+    const decision = parsed.searchParams.get("decision");
+    const validAction = isRiderAction
+      ? Boolean(offerId) && ["accept", "decline"].includes(decision)
+      : isKitchenAction && Boolean(orderId) && ["accept", "reject"].includes(decision);
+    const actionId = `${parsed.hostname}:${offerId || orderId}:${decision}`;
+    if (!validAction || handledNativeActions.current.has(actionId)) return;
+    handledNativeActions.current.add(actionId);
+    try {
+      if (isRiderAction) {
+        await api("/api/rider/orders", {
+          method: "PATCH",
+          body: JSON.stringify({
+            offerId,
+            decision,
+            ...(decision === "decline" ? { rejectionReason: "Already handling deliveries" } : {})
+          })
+        });
+      } else {
+        await api("/api/kitchen/orders", {
+          method: "PATCH",
+          body: JSON.stringify({
+            orderId,
+            status: decision === "accept" ? "accepted" : "rejected",
+            ...(decision === "accept"
+              ? { prepMinutes: 10 }
+              : { rejectionReason: parsed.searchParams.get("rejectionReason") || "Item unavailable" })
+          })
+        });
+      }
+      await NativeStaff.stopAlert();
+      setNativeAlertId("");
+      setMessage(isRiderAction
+        ? decision === "accept" ? "Delivery offer accepted." : "Delivery offer declined."
+        : decision === "accept" ? "Kitchen order accepted." : "Kitchen order rejected.");
+      await loadOrders();
+    } catch (error) {
+      handledNativeActions.current.delete(actionId);
+      setMessage(error.message || "Could not respond to the staff order alert.");
+    }
+  }
+
+  useEffect(() => {
+    if (!isNativeApp || !session || session.user.app_metadata?.role !== expectedRole) return undefined;
+    let active = true;
+    const listeners = [];
+    const refresh = () => {
+      if (!active) return;
+      void refreshNativePermissions();
+    };
+    void refreshNativePermissions();
+    App.addListener("appStateChange", ({ isActive }) => {
+      if (!isActive) return;
+      refresh();
+      if (expectedRole === "rider" && shiftActive) void resumeNativeRiderTracking();
+    }).then((registered) => {
+      if (active) listeners.push(registered);
+      else void registered.remove();
+    });
+    void NativeStaff.getPendingOfferAction().then((pending) => {
+      if (active && pending?.url) return handleNativeOfferAction(pending.url);
+      return undefined;
+    }).catch(() => {});
+    void App.getLaunchUrl().then((launch) => {
+      if (active && launch?.url) return handleNativeOfferAction(launch.url);
+      return undefined;
+    }).catch(() => {});
+    App.addListener("appUrlOpen", ({ url }) => {
+      if (active) void handleNativeOfferAction(url);
+    }).then((registered) => {
+      if (active) listeners.push(registered);
+      else void registered.remove();
+    });
+    return () => {
+      active = false;
+      listeners.forEach((registered) => void registered.remove());
+    };
+  }, [isNativeApp, session, expectedRole, shiftActive]);
+
+  useEffect(() => {
+    if (!isNativeApp || !session || session.user.app_metadata?.role !== expectedRole ||
+        nativePermissions?.notificationsEnabled !== true) return undefined;
+    let active = true;
+    void syncNativeFcmToken().catch((error) => {
+      if (active) setMessage(`Native push is not registered: ${error.message}`);
+    });
+    return () => { active = false; };
+  }, [isNativeApp, session, expectedRole, nativePermissions?.notificationsEnabled]);
+
+  useEffect(() => {
+    if (!isNativeApp || isKitchen || !shiftActive ||
+        session?.user.app_metadata?.role !== "rider") return undefined;
+    let active = true;
+    const renewSession = async () => {
+      try {
+        const result = await api("/api/rider/native-session", {
+          method: "POST",
+          body: JSON.stringify({})
+        });
+        if (active) await NativeStaff.updateRiderSession({ role: "rider", sessionToken: result.token });
+      } catch (error) {
+        if (active) setMessage(`Background location session could not be refreshed: ${error.message}`);
+      }
+    };
+    void renewSession();
+    const interval = window.setInterval(renewSession, 30 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [isNativeApp, isKitchen, shiftActive, session?.access_token]);
+
+  async function loadOrders() {
+    if (session?.user.app_metadata?.role !== expectedRole &&
+        !(adminPreview && session?.user.app_metadata?.role === "admin")) return;
+    try {
+      if (adminPreview) {
+        const body = await api("/api/admin/orders?status=active");
+        setOrders(body.orders.map((order) => ({
+          ...order,
+          customer_first_name: order.customer_name?.trim().split(/\s+/)[0] || "",
+          notes: order.delivery_notes,
+          estimated_ready_at: order.estimated_ready_at
+        })));
+        setOffers([]);
+        return;
+      }
       const body = await api(orderEndpoint);
       setOrders(body.orders);
       setOffers(body.offers || []);
       if (!isKitchen) {
-        setAdminContactUrl(body.adminContactUrl || null);
         setRiderHistory(body.history || []);
       }
+      if (isKitchen) setDaily(body.daily || { salesInr: 0, netEarningsInr: 0 });
     } catch (error) {
       setMessage(error.message);
     }
   }
 
   function watchRiderPresence() {
+    if (isNativeApp && nativeLocationActive.current) return;
     if (!navigator.geolocation || shiftWatchId.current !== null) return;
     shiftWatchId.current = navigator.geolocation.watchPosition(async (position) => {
+      lastKnownCoordinates.current = coordinatesFrom(position);
       const now = Date.now();
       if (now - lastPresencePostedAt.current < 20000) return;
       try {
@@ -153,7 +421,15 @@ export default function StaffPanel({ role }) {
     }, async (error) => {
       if (shiftWatchId.current !== null) navigator.geolocation.clearWatch(shiftWatchId.current);
       shiftWatchId.current = null;
+      nativeLocationActive.current = false;
       setShiftActive(false);
+      if (isNativeApp && !isKitchen) {
+        try {
+          await NativeStaff.stopRiderLocation();
+        } catch (error) {
+          setMessage(`Could not stop background location: ${error.message}`);
+        }
+      }
       try {
         await api("/api/rider/presence", {
           method: "POST",
@@ -170,7 +446,7 @@ export default function StaffPanel({ role }) {
   useEffect(() => {
     if (isKitchen || session?.user.app_metadata?.role !== "rider") return undefined;
     let active = true;
-    api("/api/rider/presence").then((presence) => {
+    api("/api/rider/presence").then(async (presence) => {
       if (!active) return;
       if (!presence.online) {
         setShiftActive(false);
@@ -180,8 +456,19 @@ export default function StaffPanel({ role }) {
       lastPresencePostedAt.current = presence.updatedAt
         ? new Date(presence.updatedAt).getTime()
         : Date.now();
-      if (navigator.geolocation) watchRiderPresence();
-      setMessage("Your online shift was restored. Rider availability will stay fresh while location sharing is active.");
+      let nativeLocationMessage = "";
+      if (isNativeApp && presence.location) {
+        try {
+          if (!active) return;
+          lastKnownCoordinates.current = presence.location;
+          await startNativeRiderTracking(presence.location);
+          if (!active) return;
+        } catch (error) {
+          nativeLocationMessage = `Background location was not restored: ${error.message}`;
+        }
+      }
+      if (navigator.geolocation && !nativeLocationActive.current) watchRiderPresence();
+      setMessage(nativeLocationMessage || "Your online shift was restored. Rider availability will stay fresh while location sharing is active.");
     }).catch((error) => {
       if (active) setMessage(error.message);
     });
@@ -189,27 +476,12 @@ export default function StaffPanel({ role }) {
   }, [session, isKitchen]);
 
   useEffect(() => {
-    if (session?.user.app_metadata?.role !== expectedRole) return;
+    if (session?.user.app_metadata?.role !== expectedRole &&
+        !(adminPreview && session?.user.app_metadata?.role === "admin")) return;
     loadOrders();
     const interval = window.setInterval(loadOrders, 8000);
     return () => window.clearInterval(interval);
-  }, [session, expectedRole]);
-
-  async function sendSignInLink(event) {
-    event.preventDefault();
-    if (!supabase) return;
-    setBusy(true);
-    setMessage("");
-    try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email: email.trim(),
-        options: { emailRedirectTo: `${window.location.origin}${isKitchen ? "/kitchen" : "/rider"}` }
-      });
-      setMessage(error ? error.message : "Check your email for the secure sign-in link.");
-    } finally {
-      setBusy(false);
-    }
-  }
+  }, [session, expectedRole, adminPreview]);
 
   async function signOut() {
     for (const id of watchIds.current.values()) navigator.geolocation?.clearWatch(id);
@@ -226,9 +498,28 @@ export default function StaffPanel({ role }) {
         setMessage(error.message);
       }
     }
+    if (isNativeApp && session?.user.app_metadata?.role === "rider") {
+      try {
+        await NativeStaff.stopRiderLocation();
+      } catch (error) {
+        setMessage(`Could not stop background location: ${error.message}`);
+      }
+    }
     if (shiftWatchId.current !== null) navigator.geolocation?.clearWatch(shiftWatchId.current);
     shiftWatchId.current = null;
+    nativeLocationActive.current = false;
     setShiftActive(false);
+    if (isNativeApp && session?.user.app_metadata?.role === expectedRole) {
+      try {
+        const { token } = await NativeStaff.getFcmToken();
+        await api("/api/staff/fcm-token", {
+          method: "DELETE",
+          body: JSON.stringify({ token })
+        });
+      } catch {
+        // The FCM token is unlinked at the next successful sign-in if this request fails.
+      }
+    }
     const { error } = await supabase.auth.signOut();
     if (error) setMessage(error.message);
   }
@@ -258,6 +549,22 @@ export default function StaffPanel({ role }) {
   }
 
   async function enablePushNotifications() {
+    if (isNativeApp) {
+      const permissions = await PushNotifications.requestPermissions();
+      if (permissions.receive !== "granted") {
+        await refreshNativePermissions();
+        return "Notifications are blocked; allow them in Android app settings.";
+      }
+      await PushNotifications.register();
+      await refreshNativePermissions();
+      try {
+        await syncNativeFcmToken();
+      } catch (error) {
+        console.error("Could not register the native FCM token.", error);
+        return `Notifications are enabled, but Firebase registration failed: ${error.message}`;
+      }
+      return "Native notifications are enabled.";
+    }
     if (!("Notification" in window)) return "This browser does not support notifications.";
     const permission = Notification.permission === "default"
       ? await Notification.requestPermission()
@@ -290,7 +597,8 @@ export default function StaffPanel({ role }) {
     const soundPromise = playAlert();
     try {
       const [pushMessage, soundAvailable] = await Promise.all([pushPromise, soundPromise]);
-      const pushEnabled = pushMessage === "Push notifications are enabled.";
+      const pushEnabled = ["Push notifications are enabled.", "Native notifications are enabled."]
+        .includes(pushMessage);
       setKitchenPushEnabled(pushEnabled);
       setKitchenSoundEnabled(soundAvailable);
       setMessage([
@@ -333,17 +641,27 @@ export default function StaffPanel({ role }) {
         });
       });
       const coordinates = coordinatesFrom(position);
+      lastKnownCoordinates.current = coordinates;
       const presence = await api("/api/rider/presence", {
         method: "POST",
         body: JSON.stringify({ online: true, ...coordinates })
       });
       lastPresencePostedAt.current = Date.now();
-      watchRiderPresence();
       setShiftActive(true);
+      let backgroundLocationMessage = "";
+      if (isNativeApp) {
+        try {
+          await startNativeRiderTracking(coordinates);
+        } catch (locationError) {
+          backgroundLocationMessage = `Background location was not started: ${locationError.message}`;
+        }
+      }
+      if (!nativeLocationActive.current) watchRiderPresence();
       setMessage([
         soundAvailable ? "" : "Sound is unavailable.",
         pushMessage,
         presence.dispatchWarning,
+        backgroundLocationMessage,
         "You are online and sharing fresh location."
       ].filter(Boolean).join(" "));
     } catch (error) {
@@ -357,9 +675,11 @@ export default function StaffPanel({ role }) {
     setBusy(true);
     if (shiftWatchId.current !== null) navigator.geolocation?.clearWatch(shiftWatchId.current);
     shiftWatchId.current = null;
+    nativeLocationActive.current = false;
     setShiftActive(false);
     try {
       if (!isKitchen) {
+        if (isNativeApp) await NativeStaff.stopRiderLocation();
         await api("/api/rider/presence", {
           method: "POST",
           body: JSON.stringify({ online: false })
@@ -373,13 +693,21 @@ export default function StaffPanel({ role }) {
     }
   }
 
-  async function respondToOffer(offer, decision) {
+  async function respondToOffer(offer, decision, rejectionReason = riderRejectionReasons[offer.id] || "") {
     setBusy(true);
     try {
       await api("/api/rider/orders", {
         method: "PATCH",
-        body: JSON.stringify({ offerId: offer.id, decision })
+        body: JSON.stringify({
+          offerId: offer.id,
+          decision,
+          rejectionReason
+        })
       });
+      if (isNativeApp) {
+        await NativeStaff.stopAlert();
+        setNativeAlertId("");
+      }
       await loadOrders();
       setMessage(decision === "accept" ? "Delivery offer accepted." : "Delivery offer declined.");
     } catch (error) {
@@ -397,16 +725,18 @@ export default function StaffPanel({ role }) {
     setInstallPrompt(null);
   }
 
-  const pendingKitchenOrders = isKitchen
-    ? orders.filter((order) => order.status === "placed")
+  const pendingKitchenOrders = isKitchen && !adminPreview
+    ? orders.filter((order) => order.status === "placed" ||
+      (["accepted", "preparing"].includes(order.status) &&
+        order.estimated_ready_at && Date.parse(order.estimated_ready_at) <= clock))
     : [];
   kitchenOrdersRef.current = pendingKitchenOrders;
   riderOffersRef.current = offers;
 
   useEffect(() => {
-    if (isKitchen
+    if (adminPreview || (isKitchen
       ? !kitchenSoundEnabled || !pendingKitchenOrders.length
-      : !shiftActive || !offers.length) return undefined;
+      : !shiftActive || !offers.length)) return undefined;
     const timer = window.setInterval(() => {
       const hasAlerts = isKitchen ? kitchenOrdersRef.current.length : riderOffersRef.current.length;
       if (!document.hidden && hasAlerts) {
@@ -414,7 +744,7 @@ export default function StaffPanel({ role }) {
       }
     }, isKitchen ? 3000 : 10000);
     return () => window.clearInterval(timer);
-  }, [shiftActive, isKitchen, kitchenSoundEnabled, pendingKitchenOrders.length, offers.length]);
+  }, [shiftActive, isKitchen, kitchenSoundEnabled, pendingKitchenOrders.length, offers.length, adminPreview]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return undefined;
@@ -429,15 +759,17 @@ export default function StaffPanel({ role }) {
   }, []);
 
   useEffect(() => {
-    if ((isKitchen ? !kitchenSoundEnabled : !shiftActive || !offers.length) ||
+    if (isNativeApp || adminPreview || (isKitchen ? !kitchenSoundEnabled : !shiftActive || !offers.length) ||
         typeof Notification === "undefined" ||
         !("serviceWorker" in navigator) ||
         Notification.permission !== "granted") return undefined;
     const pending = isKitchen
       ? kitchenOrdersRef.current.map((order) => ({
           tag: `kitchen-order-${order.id}`,
-          title: "New kitchen order",
-          body: `Order ${order.order_number}`
+          title: order.status === "placed" ? "New kitchen order" : "Preparation is overdue",
+          body: order.status === "placed"
+            ? `Order ${order.order_number} needs a response`
+            : `Order ${order.order_number} is past its estimated ready time`
         }))
       : riderOffersRef.current.map((offer) => ({
           tag: `rider-offer-${offer.id}`,
@@ -478,7 +810,7 @@ export default function StaffPanel({ role }) {
     };
     syncNotifications();
     return () => { active = false; };
-  }, [shiftActive, orders, offers, isKitchen, kitchenSoundEnabled]);
+  }, [shiftActive, orders, offers, isKitchen, kitchenSoundEnabled, adminPreview, isNativeApp]);
 
   useEffect(() => {
     if (!shiftActive || !navigator.wakeLock?.request) return undefined;
@@ -509,8 +841,17 @@ export default function StaffPanel({ role }) {
     try {
       const body = await api("/api/kitchen/orders", {
         method: "PATCH",
-        body: JSON.stringify({ orderId: order.id, status, rejectionReason })
+        body: JSON.stringify({
+          orderId: order.id,
+          status,
+          rejectionReason,
+          ...(status === "accepted" ? { prepMinutes: Number(prepMinutes) } : {})
+        })
       });
+      if (isNativeApp && ["accepted", "rejected"].includes(status)) {
+        await NativeStaff.stopAlert();
+        setNativeAlertId("");
+      }
       await loadOrders();
       if (body.notificationWarning) {
         setMessage(body.notificationWarning);
@@ -529,13 +870,21 @@ export default function StaffPanel({ role }) {
     try {
       const body = await api("/api/rider/orders", {
         method: "PATCH",
-        body: JSON.stringify({ orderId: order.id, status })
+        body: JSON.stringify({
+          orderId: order.id,
+          status,
+          deliveryOtp: deliveryInputs[order.id]?.otp || "",
+          cashReceived: deliveryInputs[order.id]?.cashReceived === true
+        })
       });
       if (status === "delivered") {
         const watchId = watchIds.current.get(order.id);
         if (watchId !== undefined) navigator.geolocation.clearWatch(watchId);
         watchIds.current.delete(order.id);
         lastPostedAt.current.delete(order.id);
+        if (isNativeApp) {
+          await NativeStaff.setActiveDelivery({ role: "rider", orderId: order.id, active: false });
+        }
         setActiveWatchOrder("");
       }
       await loadOrders();
@@ -579,6 +928,9 @@ export default function StaffPanel({ role }) {
         notificationWarning = body.notificationWarning;
       }
       await saveLocation(order.id, coordinatesFrom(position));
+      if (isNativeApp) {
+        await NativeStaff.setActiveDelivery({ role: "rider", orderId: order.id, active: true });
+      }
       let watchId;
       watchId = navigator.geolocation.watchPosition(
         (nextPosition) => {
@@ -606,18 +958,139 @@ export default function StaffPanel({ role }) {
     }
   }
 
-  const isAuthorized = session?.user.app_metadata?.role === expectedRole;
+  const isAuthorized = session?.user.app_metadata?.role === expectedRole || adminPreview;
   const pageTitle = isKitchen ? "Nighters kitchen" : "nightriders";
   const riderEarnings = riderHistory.reduce((total, order) => total + (order.earning_inr || 0), 0);
   const unpaidRiderEarnings = riderHistory.reduce((total, order) =>
     total + (order.payout_status === "paid" ? 0 : order.earning_inr || 0), 0);
+  const nativeAlertOrder = isKitchen
+    ? orders.find((order) => order.id === nativeAlertId)
+    : null;
+  const nativeAlertOffer = !isKitchen
+    ? offers.find((offer) => offer.id === nativeAlertId)
+    : null;
+  const nativePermissionSteps = [
+    { key: "notificationsEnabled", label: "Notifications", action: enableNativeNotifications, button: "Enable notifications" },
+    { key: "fullScreenIntentAllowed", label: "Full-screen order alerts", action: () => openNativeSetting("fullScreen"), button: "Allow full-screen alerts" },
+    { key: "overlayAllowed", label: "Display over other apps", action: () => openNativeSetting("overlay"), button: "Allow display over other apps" },
+    { key: "batteryOptimizationDisabled", label: "Battery optimization disabled", action: () => openNativeSetting("battery"), button: "Disable battery optimization" },
+    ...(!isKitchen ? [
+      { key: "locationWhenInUse", label: "Location while using the app", action: requestRiderLocationPermission, button: "Allow location" },
+      { key: "locationAlways", label: "Location allowed all the time", action: () => openNativeSetting("location"), button: "Set location to Allow all the time" }
+    ] : [])
+  ];
+  const nextNativePermission = nativePermissionSteps.find((step) => nativePermissions?.[step.key] !== true);
+
+  if (isNativeApp && session && isAuthorized && !adminPreview && nextNativePermission) {
+    return (
+      <main className="portal">
+        <section className="portal-card">
+          <h1>{pageTitle} · Android setup</h1>
+          <p>Complete each required permission in order to open the staff panel. Android and device manufacturers may still restrict alerts or background work.</p>
+          <div className="portal-form">
+            {nativePermissionSteps.map(({ key, label }) => (
+              <p key={key} className="native-permission-row">
+                <span aria-hidden="true">{nativePermissions?.[key] === true ? "✓" : "○"}</span>
+                <strong>{label}</strong>
+                <span>{nativePermissions ? nativePermissions[key] ? "Enabled" : "Required" : "Checking…"}</span>
+              </p>
+            ))}
+            <button
+              type="button"
+              disabled={busy || !nativePermissions}
+              onClick={nextNativePermission.action}
+            >
+              {busy ? "Enabling…" : nextNativePermission.button}
+            </button>
+            {nextNativePermission.key === "notificationsEnabled" && (
+              <button type="button" onClick={() => openNativeSetting("notifications")}>
+                Open notification settings
+              </button>
+            )}
+          </div>
+          <p className="portal-muted">
+            Full-screen and overlay access are controlled by Android. Rider location is shared only after starting a shift; Kitchen never requests location.
+          </p>
+          {message && <p role="status" className="portal-muted">{message}</p>}
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="portal">
+      {isNativeApp && nativeAlertId && isAuthorized && !adminPreview && (
+        <section className="native-alert-screen" role="dialog" aria-modal="true" aria-labelledby="native-alert-title">
+          <div className="native-alert-card">
+            <p className="portal-muted">{isKitchen ? "New kitchen order" : "New rider offer"}</p>
+            <h1 id="native-alert-title">
+              {isKitchen
+                ? nativeAlertOrder ? `Order ${nativeAlertOrder.order_number}` : "Order details loading…"
+                : nativeAlertOffer ? `Order ${nativeAlertOffer.order.order_number}` : "Offer details loading…"}
+            </h1>
+            {isKitchen ? (
+              nativeAlertOrder ? (
+                <>
+                  <p>This order needs your response.</p>
+                  <label>
+                    Preparation estimate
+                    <select value={prepMinutes} onChange={(event) => setPrepMinutes(event.target.value)}>
+                      {[5, 10, 15, 17].map((minutes) => (
+                        <option key={minutes} value={minutes}>{minutes} minutes</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Rejection reason
+                    <select
+                      value={nativeAlertRejectionReason}
+                      onChange={(event) => setNativeAlertRejectionReason(event.target.value)}
+                    >
+                      {KITCHEN_REJECTION_REASONS.map((reason) => (
+                        <option key={reason} value={reason}>{reason}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="native-alert-actions">
+                    <button type="button" disabled={busy} onClick={() => updateKitchenStatus(nativeAlertOrder, "accepted")}>Accept order</button>
+                    <button type="button" disabled={busy} onClick={() => updateKitchenStatus(nativeAlertOrder, "rejected", nativeAlertRejectionReason)}>Reject order</button>
+                  </div>
+                </>
+              ) : (
+                <p>It may have already been handled. Return to the orders panel to check.</p>
+              )
+            ) : (
+              nativeAlertOffer ? (
+                <>
+                  <p>This delivery offer needs your response.</p>
+                  <label>
+                    Decline reason
+                    <select
+                      value={nativeAlertRejectionReason}
+                      onChange={(event) => setNativeAlertRejectionReason(event.target.value)}
+                    >
+                      {RIDER_REJECTION_REASONS.map((reason) => (
+                        <option key={reason} value={reason}>{reason}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="native-alert-actions">
+                    <button type="button" disabled={busy} onClick={() => respondToOffer(nativeAlertOffer, "accept")}>Accept offer</button>
+                    <button type="button" disabled={busy} onClick={() => respondToOffer(nativeAlertOffer, "decline", nativeAlertRejectionReason)}>Reject offer</button>
+                  </div>
+                </>
+              ) : (
+                <p>This offer may have expired or already been handled.</p>
+              )
+            )}
+            <button type="button" className="native-alert-back" onClick={() => setNativeAlertId("")}>Back to staff panel</button>
+          </div>
+        </section>
+      )}
       {isKitchen ? (
         <header className="portal-kitchen-header">
           <h1>{pageTitle}</h1>
-          {isAuthorized && (
+          {isAuthorized && !adminPreview && (
             <section className="portal-card kitchen-presence">
               <span>{kitchenSoundEnabled && kitchenPushEnabled ? "Alerts enabled" : "Kitchen alerts"}</span>
               {(!kitchenSoundEnabled || !kitchenPushEnabled) && (
@@ -633,7 +1106,7 @@ export default function StaffPanel({ role }) {
         <>
           <header className="portal-kitchen-header">
             <h1>{pageTitle}</h1>
-            {isAuthorized && (
+            {isAuthorized && !adminPreview && (
               <section className="portal-card kitchen-presence rider-presence">
                 <span>{busy ? "Updating…" : shiftActive ? "Online" : "Offline"}</span>
                 <button
@@ -654,21 +1127,19 @@ export default function StaffPanel({ role }) {
           </header>
         </>
       )}
-      {isKitchen && isAuthorized && pendingKitchenOrders.length > 0 && (
+      {isKitchen && kitchenTab === "orders" && isAuthorized && pendingKitchenOrders.length > 0 && (
         <aside className="kitchen-order-alert" role="alert" aria-live="assertive">
-          <strong>{pendingKitchenOrders.length === 1 ? "New order waiting" : `${pendingKitchenOrders.length} orders waiting`}</strong>
+          <strong>{pendingKitchenOrders.some((order) => order.status === "placed")
+            ? `${pendingKitchenOrders.filter((order) => order.status === "placed").length} new order(s) waiting`
+            : "Preparation deadline passed"}</strong>
           <span>{pendingKitchenOrders[0].order_number}</span>
           <a href={`#kitchen-order-${pendingKitchenOrders[0].id}`}>Open order</a>
         </aside>
       )}
       {!authReady ? <p>Loading account…</p> : !session ? (
         <section className="portal-card">
-          <p>Sign in with the email or mobile number assigned to your {expectedRole} account.</p>
+          <p>Sign in with the email and password assigned to your {expectedRole} account.</p>
           <PasswordLogin supabase={supabase} onMessage={setMessage} />
-          <form className="portal-form" onSubmit={sendSignInLink}>
-            <input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Work email" aria-label="Work email" />
-            <button disabled={busy || !supabase}>{busy ? "Sending…" : "Send sign-in link"}</button>
-          </form>
         </section>
       ) : !isAuthorized ? (
         <section className="portal-card">
@@ -677,6 +1148,39 @@ export default function StaffPanel({ role }) {
         </section>
       ) : (
         <>
+          {adminPreview && (
+            <section className="portal-card admin-readonly-banner">
+              <strong>Administrator preview · read-only</strong>
+              <p>Order actions, shifts, location sharing and rider responses are disabled.</p>
+              <a href="/admin">Back to admin dashboard</a>
+            </section>
+          )}
+          {isKitchen && (
+            <nav className="portal-tabs" aria-label="Kitchen sections">
+              {[
+                ["orders", "Orders"],
+                ["reviews", "Reviews"],
+                ["earnings", "Earnings"]
+              ].map(([tab, label]) => (
+                <button
+                  type="button"
+                  key={tab}
+                  aria-current={kitchenTab === tab ? "page" : undefined}
+                  className={kitchenTab === tab ? "portal-tab-active" : ""}
+                  onClick={() => setKitchenTab(tab)}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+          )}
+          {isKitchen && kitchenTab === "earnings" && (
+            <section className="portal-stats kitchen-daily-summary" aria-label="Today's kitchen earnings">
+              <article className="portal-card"><span>Today's base-price sales</span><strong>₹{daily.salesInr}</strong></article>
+              <article className="portal-card"><span>Today's net kitchen earnings</span><strong>₹{daily.netEarningsInr}</strong></article>
+              <p className="portal-muted">Live totals · final daily settlement is recorded by admin at night.</p>
+            </section>
+          )}
           {!isKitchen && offers.length > 0 && (
             <section className="portal-list">
               <h2>Delivery offers</h2>
@@ -685,15 +1189,29 @@ export default function StaffPanel({ role }) {
                   <h3>{offer.order.order_number} · {Math.max(0, Math.ceil((new Date(offer.expires_at).getTime() - clock) / 1000))}s left</h3>
                   <p><strong>{offer.order.customer_first_name}</strong></p>
                   <p>{offer.order.delivery_address}</p>
-                  <div className="portal-form">
+                  <p className="rider-cod-amount">COD ₹{offer.order.total_inr}</p>
+                  {!adminPreview && <div className="portal-form">
                     <button disabled={busy || new Date(offer.expires_at).getTime() <= clock} onClick={() => respondToOffer(offer, "accept")}>Accept offer</button>
-                    <button disabled={busy} onClick={() => respondToOffer(offer, "decline")}>Decline</button>
-                  </div>
+                    <label>
+                      Rejection reason
+                      <select
+                        value={riderRejectionReasons[offer.id] || ""}
+                        onChange={(event) => setRiderRejectionReasons((current) => ({
+                          ...current,
+                          [offer.id]: event.target.value
+                        }))}
+                      >
+                        <option value="">Choose a reason</option>
+                        {RIDER_REJECTION_REASONS.map((reason) => <option key={reason}>{reason}</option>)}
+                      </select>
+                    </label>
+                    <button disabled={busy || !riderRejectionReasons[offer.id]} onClick={() => respondToOffer(offer, "decline")}>Decline</button>
+                  </div>}
                 </article>
               ))}
             </section>
           )}
-          {isKitchen ? (
+          {isKitchen ? (kitchenTab === "orders" ? (
             <section className="portal-kitchen-board" aria-label="Kitchen order board">
               {KITCHEN_COLUMNS.map((column) => {
                 const columnOrders = orders.filter((order) => column.statuses.includes(order.status));
@@ -716,19 +1234,47 @@ export default function StaffPanel({ role }) {
                         <p><strong>{order.customer_first_name}</strong></p>
                         <p className="portal-muted">{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</p>
                         {order.notes && <p className="portal-muted">Notes: {order.notes}</p>}
+                        {order.estimated_ready_at && ["accepted", "preparing"].includes(order.status) && (
+                          <p className={Date.parse(order.estimated_ready_at) <= clock ? "kitchen-overdue" : "portal-muted"}>
+                            Estimated ready {new Date(order.estimated_ready_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            {Date.parse(order.estimated_ready_at) <= clock ? " · OVERDUE" : ""}
+                          </p>
+                        )}
                         <OrderChat orderId={order.id} accessToken={session.access_token} />
                         <p className="portal-muted">Elapsed since order placed</p>
-                        <div className="portal-form">
+                        {!adminPreview && <div className="portal-form">
                           {order.status === "placed" && (
                             <>
+                              <label>
+                                Prep estimate
+                                <select value={prepMinutes} onChange={(event) => setPrepMinutes(event.target.value)}>
+                                  {[5, 10, 15, 17].map((minutes) => (
+                                    <option key={minutes} value={minutes}>{minutes} minutes</option>
+                                  ))}
+                                </select>
+                              </label>
                               <button disabled={busy} onClick={() => updateKitchenStatus(order, "accepted")}>
                                 {busy ? "Saving…" : "Accept order"}
                               </button>
-                              <button disabled={busy} onClick={() => {
-                                const reason = window.prompt("Why are you rejecting this order?");
-                                if (reason?.trim()) updateKitchenStatus(order, "rejected", reason);
-                                else setMessage("A rejection reason is required.");
-                              }}>Reject order</button>
+                              <label>
+                                Rejection reason
+                                <select
+                                  value={kitchenRejectionReasons[order.id] || ""}
+                                  onChange={(event) => setKitchenRejectionReasons((current) => ({
+                                    ...current,
+                                    [order.id]: event.target.value
+                                  }))}
+                                >
+                                  <option value="">Choose a reason</option>
+                                  {KITCHEN_REJECTION_REASONS.map((reason) => <option key={reason}>{reason}</option>)}
+                                </select>
+                              </label>
+                              <button
+                                disabled={busy || !kitchenRejectionReasons[order.id]}
+                                onClick={() => updateKitchenStatus(order, "rejected", kitchenRejectionReasons[order.id])}
+                              >
+                                Reject order
+                              </button>
                             </>
                           )}
                           {KITCHEN_NEXT[order.status] && (
@@ -736,64 +1282,105 @@ export default function StaffPanel({ role }) {
                               {busy ? "Saving…" : `Mark ${KITCHEN_NEXT[order.status].replaceAll("_", " ")}`}
                             </button>
                           )}
-                        </div>
+                        </div>}
                       </article>
                     )) : <p className="portal-muted">No {column.title.toLowerCase()} orders.</p>}
                   </section>
                 );
               })}
             </section>
-          ) : (
+          ) : null) : (
             <section className="portal-list">
               {orders.length ? orders.map((order) => (
                 <article className="portal-card" key={order.id}>
                   <h2>{order.order_number} · {order.status.replaceAll("_", " ")}</h2>
                   <p><strong>{order.customer_first_name}</strong></p>
                   <p>{order.delivery_address}</p>
+                  <p className="rider-cod-amount">COD ₹{order.total_inr}</p>
                   {["picked_up", "out_for_delivery"].includes(order.status) &&
                     <OrderChat orderId={order.id} accessToken={session.access_token} />}
-                  <a
+                  {!adminPreview && <a
                     className="portal-button-link"
-                    href={adminContactUrl
-                      ? `${adminContactUrl}?text=${encodeURIComponent(`Need help with order ${order.order_number}`)}`
-                      : "mailto:"}
-                    aria-disabled={!adminContactUrl}
-                    onClick={(event) => {
-                      if (!adminContactUrl) {
-                        event.preventDefault();
-                        setMessage("Admin WhatsApp contact is not configured.");
-                      }
-                    }}
-                    target={adminContactUrl ? "_blank" : undefined}
-                    rel={adminContactUrl ? "noopener noreferrer" : undefined}
+                    href="/contact"
                   >
                     Contact Admin
-                  </a>
-                  {order.status === "out_for_delivery" &&
+                  </a>}
+                  {["accepted", "preparing", "ready", "picked_up", "out_for_delivery"].includes(order.status) &&
                     Number.isFinite(order.delivery_latitude) &&
                     Number.isFinite(order.delivery_longitude) && (
                       <DeliveryMap
                         mode="track"
-                        destination={{ latitude: order.delivery_latitude, longitude: order.delivery_longitude }}
-                        rider={order.rider_location && { latitude: order.rider_location.latitude, longitude: order.rider_location.longitude }}
+                        destination={["picked_up", "out_for_delivery"].includes(order.status)
+                          ? { latitude: order.delivery_latitude, longitude: order.delivery_longitude }
+                          : order.kitchen}
+                        rider={order.status === "out_for_delivery" && order.rider_location
+                          ? { latitude: order.rider_location.latitude, longitude: order.rider_location.longitude }
+                          : order.rider_presence
+                            ? { latitude: order.rider_presence.latitude, longitude: order.rider_presence.longitude }
+                            : null}
                       />
                     )}
-                  {order.status === "ready" && (
+                  {!adminPreview && order.status === "ready" && (
                     <button disabled={busy} onClick={() => updateRiderStatus(order, "picked_up")}>
                       {busy ? "Saving…" : "Confirm pickup"}
                     </button>
                   )}
-                  {order.status === "picked_up" && (
+                  {!adminPreview && order.status === "picked_up" && (
                     <button disabled={busy} onClick={() => startLocationSharing(order, true)}>
                       {busy ? "Starting…" : "Start delivery and share location"}
                     </button>
                   )}
-                  {order.status === "out_for_delivery" && (
+                  {!adminPreview && order.status === "out_for_delivery" && (
                     <div className="portal-form">
                       {activeWatchOrder === order.id
                         ? <span className="portal-success">Sharing live location</span>
                         : <button disabled={busy} onClick={() => startLocationSharing(order, false)}>Resume location sharing</button>}
-                      <button disabled={busy} onClick={() => updateRiderStatus(order, "delivered")}>Mark delivered</button>
+                      <label className="rider-cash-check">
+                        <input
+                          type="checkbox"
+                          checked={deliveryInputs[order.id]?.cashReceived === true}
+                          onChange={(event) => setDeliveryInputs((current) => ({
+                            ...current,
+                            [order.id]: { ...current[order.id], cashReceived: event.target.checked }
+                          }))}
+                        />
+                        Cash received from customer
+                      </label>
+                      <label>
+                        Customer delivery OTP
+                        <input
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          value={deliveryInputs[order.id]?.otp || ""}
+                          onChange={(event) => setDeliveryInputs((current) => ({
+                            ...current,
+                            [order.id]: { ...current[order.id], otp: event.target.value.replace(/\D/g, "").slice(0, 6) }
+                          }))}
+                        />
+                      </label>
+                      {(() => {
+                        const destination = { latitude: order.delivery_latitude, longitude: order.delivery_longitude };
+                        const location = order.rider_location &&
+                          Date.now() - new Date(order.rider_location.updated_at).getTime() <= 60_000
+                          ? order.rider_location
+                          : null;
+                        const distance = location ? distanceMeters(location, destination) : Infinity;
+                        const canComplete = distance <= 100 &&
+                          deliveryInputs[order.id]?.cashReceived === true &&
+                          /^\d{6}$/.test(deliveryInputs[order.id]?.otp || "");
+                        return (
+                          <>
+                            <p className="portal-muted">
+                              {Number.isFinite(distance) ? `${Math.ceil(distance)} m from customer` : "Waiting for fresh GPS location"}
+                              {distance > 100 && Number.isFinite(distance) ? " · within 100 m to complete" : ""}
+                            </p>
+                            <button disabled={busy || !canComplete} onClick={() => updateRiderStatus(order, "delivered")}>
+                              Mark delivered
+                            </button>
+                          </>
+                        );
+                      })()}
                     </div>
                   )}
                 </article>
@@ -815,7 +1402,7 @@ export default function StaffPanel({ role }) {
               )) : <p className="portal-muted">Delivered orders will appear here after the history migration is applied.</p>}
             </section>
           )}
-          {isKitchen && <StaffReviews accessToken={session.access_token} />}
+          {isKitchen && kitchenTab === "reviews" && <StaffReviews accessToken={session.access_token} />}
         </>
       )}
       {message && <p role="status" className="portal-muted">{message}</p>}

@@ -2,7 +2,6 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import Razorpay from "razorpay";
 import { jsonError, readJson } from "../../../../lib/http.js";
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
-import { isWhatsAppConfigured, notifyRestaurant } from "../../../../lib/whatsapp.js";
 import { notifyCustomerOrderStatusSafely } from "../../../../lib/customer-push.js";
 import { notifyPendingKitchenOrders } from "../../../../lib/kitchen-notifications.js";
 
@@ -126,32 +125,10 @@ export async function POST(request) {
     console.error("Could not notify kitchen about the paid order:", error.message);
   }
 
-  let notificationWarning = null;
-  if (isWhatsAppConfigured()) {
-    try {
-      await notifyRestaurant(order);
-      const { error: notificationError } = await supabase
-        .from("orders")
-        .update({ notification_status: "sent" })
-        .eq("id", order.id);
-      if (notificationError) console.error("Could not save WhatsApp status:", notificationError.message);
-    } catch (error) {
-      notificationWarning = "Payment succeeded, but restaurant WhatsApp notification failed.";
-      console.error("Restaurant WhatsApp notification failed:", error.message);
-      const { error: notificationError } = await supabase
-        .from("orders")
-        .update({ notification_status: "failed" })
-        .eq("id", order.id);
-      if (notificationError) console.error("Could not save failed WhatsApp status:", notificationError.message);
-    }
-  } else {
-    notificationWarning = "Payment succeeded, but WhatsApp restaurant notifications are not configured.";
-    const { error: notificationError } = await supabase
-      .from("orders")
-      .update({ notification_status: "failed" })
-      .eq("id", order.id);
-    if (notificationError) console.error("Could not save missing WhatsApp status:", notificationError.message);
-  }
-
-  return Response.json({ order: updatedOrder, notificationWarning });
+  const { error: notificationError } = await supabase
+    .from("orders")
+    .update({ notification_status: "sent" })
+    .eq("id", order.id);
+  if (notificationError) console.error("Could not save kitchen notification status:", notificationError.message);
+  return Response.json({ order: updatedOrder });
 }

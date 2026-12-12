@@ -16,11 +16,13 @@ export default function DeliveryMap({
   pendingDestination,
   rider,
   kitchen,
+  markers,
   onPick,
   onDistance: onDistanceChange,
   onDuration,
   tracking = false,
-  showFullscreen = true
+  showFullscreen = true,
+  estimated = false
 }) {
   const [distance, setDistance] = useState(null);
   const [duration, setDuration] = useState(null);
@@ -43,6 +45,8 @@ export default function DeliveryMap({
         pendingDestination={pendingDestination}
         rider={rider}
         kitchen={kitchen}
+        markers={markers}
+        estimated={estimated}
         onPick={onPick}
         onDistance={updateDistance}
         onDuration={updateDuration}

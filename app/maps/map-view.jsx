@@ -1,15 +1,32 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CircleMarker, MapContainer, Polyline, TileLayer, useMap, useMapEvents } from "react-leaflet";
+import { divIcon } from "leaflet";
+import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 
 const DEFAULT_CENTER = [20.5937, 78.9629];
+const homeIcon = divIcon({
+  className: "map-home-marker",
+  html: '<span class="map-home-pin" aria-hidden="true"><span>⌂</span></span>',
+  iconSize: [36, 42],
+  iconAnchor: [18, 38]
+});
+const riderIcon = divIcon({
+  className: "map-rider-marker",
+  html: '<span class="map-rider-scooter" aria-hidden="true"><span>🏍️</span><i>🔥</i></span>',
+  iconSize: [46, 42],
+  iconAnchor: [23, 30]
+});
 
-function MapController({ center }) {
+function MapController({ center, fitPositions, fitKey }) {
   const map = useMap();
   useEffect(() => {
-    if (center) map.setView(center, Math.max(map.getZoom(), 14));
-  }, [center, map]);
+    if (fitPositions?.length > 1) {
+      map.fitBounds(fitPositions, { padding: [40, 40], maxZoom: 14 });
+    } else if (center) {
+      map.setView(center, Math.max(map.getZoom(), 14));
+    }
+  }, [center, fitKey, fitPositions, map]);
   return null;
 }
 
@@ -85,7 +102,7 @@ function FullscreenControl() {
   );
 }
 
-function RoadRoute({ destination, origin, onDistance, onDuration, onStatus }) {
+function RoadRoute({ destination, origin, onDistance, onDuration, onStatus, estimated }) {
   const [route, setRoute] = useState(null);
 
   useEffect(() => {
@@ -123,17 +140,23 @@ function RoadRoute({ destination, origin, onDistance, onDuration, onStatus }) {
         onDuration?.(nextRoute.duration);
       } catch (routeError) {
         if (routeError.name !== "AbortError") {
-          setRoute(null);
+          setRoute(estimated
+            ? [[origin.latitude, origin.longitude], [destination.latitude, destination.longitude]]
+            : null);
           onDistance(null);
-          onStatus("Could not load the road route. The markers still show both locations.");
+          onStatus(estimated
+            ? "Estimated kitchen-to-home path · road routing is unavailable."
+            : "Could not load the road route. The markers still show both locations.");
         }
       }
     };
     loadRoute();
     return () => controller.abort();
-  }, [destination?.latitude, destination?.longitude, origin?.latitude, origin?.longitude, onDistance, onDuration, onStatus]);
+  }, [destination?.latitude, destination?.longitude, origin?.latitude, origin?.longitude, onDistance, onDuration, onStatus, estimated]);
 
-  return route && <Polyline positions={route} pathOptions={{ color: "#e03932", weight: 5, opacity: 0.9 }} />;
+  return route && <Polyline positions={route} pathOptions={estimated
+    ? { color: "#f4ba73", weight: 4, opacity: 0.75, dashArray: "3 9" }
+    : { color: "#e03932", weight: 5, opacity: 0.9 }} />;
 }
 
 export default function MapView({
@@ -143,6 +166,8 @@ export default function MapView({
   pendingDestination,
   rider,
   kitchen,
+  markers = [],
+  estimated = false,
   onPick,
   onDistance,
   onDuration,
@@ -156,13 +181,19 @@ export default function MapView({
     if (rider) return [rider.latitude, rider.longitude];
     if (destination) return [destination.latitude, destination.longitude];
     if (kitchen) return [kitchen.latitude, kitchen.longitude];
+    if (markers.length) return [markers[0].latitude, markers[0].longitude];
     return DEFAULT_CENTER;
-  }, [mode, currentLocation?.latitude, currentLocation?.longitude, selected?.latitude, selected?.longitude, destination?.latitude, destination?.longitude, rider?.latitude, rider?.longitude, kitchen?.latitude, kitchen?.longitude]);
+  }, [mode, currentLocation?.latitude, currentLocation?.longitude, selected?.latitude, selected?.longitude, destination?.latitude, destination?.longitude, rider?.latitude, rider?.longitude, kitchen?.latitude, kitchen?.longitude, markers]);
+  const routeOrigin = rider || kitchen;
+  const fitPositions = mode === "track" && routeOrigin && destination
+    ? [[routeOrigin.latitude, routeOrigin.longitude], [destination.latitude, destination.longitude]]
+    : null;
+  const fitKey = fitPositions?.flat().join(",") || "";
 
   return (
     <MapContainer center={center} zoom={selected || rider || destination ? 14 : 5} scrollWheelZoom className="nighters-map">
       <MapSizeObserver />
-      <MapController center={center} />
+      <MapController center={center} fitPositions={fitPositions} fitKey={fitKey} />
       {showFullscreen && <FullscreenControl />}
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -170,21 +201,45 @@ export default function MapView({
       />
       {mode === "pin" && <LocationPicker onPick={onPick} />}
       {destination && (
-        <CircleMarker center={[destination.latitude, destination.longitude]} radius={9} pathOptions={{ color: "#146c43", fillColor: "#2ca66f", fillOpacity: 1 }} />
+        <Marker position={[destination.latitude, destination.longitude]} icon={homeIcon} title="Customer home" alt="Customer home" />
       )}
       {currentLocation && (
         <CircleMarker center={[currentLocation.latitude, currentLocation.longitude]} radius={5} pathOptions={{ color: "#ffffff", weight: 2, fillColor: "#4285f4", fillOpacity: 1 }} />
       )}
       {pendingDestination && (
-        <CircleMarker center={[pendingDestination.latitude, pendingDestination.longitude]} radius={10} pathOptions={{ color: "#b65a00", fillColor: "#ff8a1f", fillOpacity: 1 }} />
+        <Marker position={[pendingDestination.latitude, pendingDestination.longitude]} icon={homeIcon} title="Customer home pin" alt="Customer home pin" />
       )}
       {rider && (
-        <CircleMarker center={[rider.latitude, rider.longitude]} radius={9} pathOptions={{ color: "#174ea6", fillColor: "#4285f4", fillOpacity: 1 }} />
+        <Marker position={[rider.latitude, rider.longitude]} icon={riderIcon} title="Rider location" alt="Rider location" />
       )}
       {kitchen && (
         <CircleMarker center={[kitchen.latitude, kitchen.longitude]} radius={9} pathOptions={{ color: "#c52a22", fillColor: "#e03932", fillOpacity: 1 }} />
       )}
-      {(mode === "track" || mode === "pin") && <RoadRoute destination={destination} origin={rider || kitchen} onDistance={onDistance} onDuration={onDuration} onStatus={onRouteStatus} />}
+      {markers.map((marker) => marker.type === "rider" || marker.type === "customer" ? (
+        <Marker
+          key={`${marker.type}-${marker.id}`}
+          position={[marker.latitude, marker.longitude]}
+          icon={marker.type === "rider" ? riderIcon : homeIcon}
+          title={marker.label}
+          alt={marker.label}
+        >
+          <Tooltip>{marker.label}</Tooltip>
+        </Marker>
+      ) : (
+        <CircleMarker
+          key={`${marker.type}-${marker.id}`}
+          center={[marker.latitude, marker.longitude]}
+          radius={marker.type === "rider" ? 9 : 6}
+          pathOptions={{
+            color: "#c52a22",
+            fillColor: "#e03932",
+            fillOpacity: 0.9
+          }}
+        >
+          <Tooltip>{marker.label}</Tooltip>
+        </CircleMarker>
+      ))}
+      {(mode === "track" || mode === "pin") && <RoadRoute destination={destination} origin={routeOrigin} onDistance={onDistance} onDuration={onDuration} onStatus={onRouteStatus} estimated={estimated} />}
     </MapContainer>
   );
 }

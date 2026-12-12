@@ -25,7 +25,7 @@ const customerFlow = [
   {
     href: "/login",
     title: "Sign in if prompted",
-    detail: "Use Google, password sign-in, or an email sign-in link. You return to your order afterward."
+    detail: "Use your email and password or Google. You return to your order afterward."
   },
   {
     href: "/current-order",
@@ -64,7 +64,7 @@ const pageGroups = [
       ["/", "Home and menu", "Browse categories and items, set a delivery location, and open item details.", "Public"],
       ["/cart", "Cart and checkout", "Edit items, choose a saved address or delivery pin, select payment, and place the order on one route.", "Public"],
       ["/checkout", "Checkout redirect", "Legacy route that opens the checkout step in the combined cart page.", "Redirect"],
-      ["/login", "Sign in", "Continue with Google, password sign-in, or an email sign-in link.", "Sign-in"],
+      ["/login", "Sign in", "Continue with your email and password or Google.", "Sign-in"],
       ["/profile", "Profile", "Manage personal details and saved delivery addresses.", "Customer account"],
       ["/account", "Order history", "Review previous orders and reopen available order details.", "Customer account"],
       ["/current-order", "Current order", "See the current order status, delivery information, and available updates.", "Customer account"]

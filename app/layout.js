@@ -15,18 +15,24 @@ export const metadata = {
   applicationName: "Nighters",
   keywords: ["food delivery Indore", "late-night food Indore", "cakes in Indore", "Nighters"],
   alternates: { canonical: "/" },
+  icons: {
+    icon: [{ url: "/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg", sizes: "1024x1024", type: "image/jpeg" }],
+    apple: [{ url: "/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg", sizes: "1024x1024", type: "image/jpeg" }]
+  },
   openGraph: {
     type: "website",
     siteName: "Nighters",
     title: "Nighters | Late-Night Food Delivery in Indore",
     description: "Order late-night food, cakes, and treats in Indore through Nighters.",
+    images: [{ url: "/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg", width: 1024, height: 1024, alt: "Nighters logo" }],
     url: "/",
     locale: "en_IN"
   },
   twitter: {
     card: "summary",
     title: "Nighters | Late-Night Food Delivery in Indore",
-    description: "Order late-night food, cakes, and treats in Indore through Nighters."
+    description: "Order late-night food, cakes, and treats in Indore through Nighters.",
+    images: ["/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg"]
   },
   robots: { index: true, follow: true },
   manifest: "/manifest.webmanifest"

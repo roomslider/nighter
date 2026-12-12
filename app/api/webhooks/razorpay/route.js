@@ -1,7 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
 import { jsonError } from "../../../../lib/http.js";
-import { isWhatsAppConfigured, notifyRestaurant } from "../../../../lib/whatsapp.js";
 import { notifyCustomerOrderStatusSafely } from "../../../../lib/customer-push.js";
 import { notifyPendingKitchenOrders } from "../../../../lib/kitchen-notifications.js";
 
@@ -120,20 +119,11 @@ export async function POST(request) {
     console.error("Could not notify kitchen about the paid order:", error.message);
   }
 
-  let notificationStatus = "failed";
-  if (isWhatsAppConfigured()) {
-    try {
-      await notifyRestaurant(order);
-      notificationStatus = "sent";
-    } catch (error) {
-      console.error("Restaurant WhatsApp notification failed:", error.message);
-    }
-  }
   const { error: notificationError } = await supabase
     .from("orders")
-    .update({ notification_status: notificationStatus })
+    .update({ notification_status: "sent" })
     .eq("id", order.id);
-  if (notificationError) console.error("Could not save webhook notification status:", notificationError.message);
+  if (notificationError) console.error("Could not save webhook kitchen notification status:", notificationError.message);
 
   return Response.json({ received: true, order: updatedOrder });
 }

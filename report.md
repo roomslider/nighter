@@ -1,14 +1,14 @@
 # NIGHTERS — Project Workflow and Interaction Report
 
-**Report date:** 2026-12-04
+**Report date:** 2026-12-12
 **Project:** Nighters, late-night food delivery in Vijay Nagar, Indore
-**Scope:** Current application code, including Phase 1 order workflow, Phase 2 rider dispatch/staff alerts/PWA/kitchen board, Phase 3 order chat/reviews, Phase 4 manual refund/COD settlement/rider payout tracking, Phase 5 admin-managed coupons, and Phase 6 customer order-status push notifications.
+**Scope:** Current application code, including per-item pricing and earnings, COD checkout, kitchen/rider workflows, phone OTP customer sign-in, anonymous reviews, delivery OTP verification, and daily settlement reporting.
 
 > This describes the code currently in the project. The user reports that all five database migration phases have been run, but the live Supabase schema has not been independently verified. Authenticated end-to-end testing is pending, and no production deployment has been made. A successful build does not verify live database behavior.
 
 ## 1. Project at a glance
 
-Nighters is a web-only Next.js application. Customers browse a single cafe's menu and place COD or Razorpay orders. Admins manage the menu, staff roles and orders. Kitchen staff prepare orders. Riders receive timed delivery offers, share their location during delivery, and mark deliveries complete.
+Nighters is a web-only Next.js application. Customers can browse without an account and place COD orders after phone OTP sign-in. Admins view orders and manage pricing/settings; kitchen staff and riders perform order actions.
 
 | Area | Main implementation |
 |---|---|
@@ -18,7 +18,7 @@ Nighters is a web-only Next.js application. Customers browse a single cafe's men
 | Online payments | Razorpay |
 | Staff/customer push alerts | Web Push with VAPID and `web-push` |
 | Rider notification | Event-triggered offer when the order becomes ready |
-| WhatsApp | Existing server-side WhatsApp Business Cloud API integration |
+| Customer status updates | In-app order timeline and optional Web Push; no WhatsApp status notifications |
 | PWA | `public/manifest.webmanifest`, `public/sw.js`; no Capacitor/native app |
 
 Order updates are currently refreshed by polling, not Supabase Realtime subscriptions: kitchen/rider order lists and admin orders poll about every eight seconds; customer order views poll more slowly (about 30 seconds). Scheduled dispatch retries are separate from these browser refreshes.
@@ -28,7 +28,7 @@ Order updates are currently refreshed by polling, not Supabase Realtime subscrip
 | Page | Purpose |
 |---|---|
 | `/` | Customer menu and home page |
-| `/login?next=...` | Shared customer login screen; returns the user to the allowed destination |
+| `/login?next=...` | Customer phone OTP login; returns the user to the allowed destination |
 | `/cart` | Cart, profile address selection, delivery details and checkout |
 | `/profile` | Customer name, phone, unique username and saved delivery addresses |
 | `/account` | Customer order history, status, chat and reviews |
@@ -50,23 +50,23 @@ Supabase Auth supplies sessions. The role used for staff authorization is stored
 | Kitchen | Kitchen order projection and kitchen status actions |
 | Rider | Own shift/presence, offers, assigned deliveries and delivery actions |
 
-Customer login supports Google OAuth, Google One Tap, email/phone plus password, and email sign-in links. Google One Tap requires `NEXT_PUBLIC_GOOGLE_CLIENT_ID` to match the Google client configured in Supabase. The shared login page accepts only the configured return paths (`/`, `/cart`, `/account`, `/current-order`, `/profile`) and sends users back after login. Staff pages have their own sign-in entry and verify the assigned role before showing controls.
+Customer login uses phone number and OTP, while admin/staff login remains email and password. Supabase Phone Auth and a working SMS provider must be configured for customer ordering. The shared login page accepts only the configured return paths (`/`, `/cart`, `/account`, `/current-order`, `/profile`) and sends users back after login.
 
 The UI role check is not the security boundary: server APIs also use `requireCustomer`, `requireAdmin`, or `requireRole`. APIs that use the Supabase service-role client validate the request role and return role-specific projections. Direct kitchen/rider reads of the full `orders` table are not granted by the customer/admin RLS policies.
 
 ## 4. Customer journey
 
-1. **Browse:** The home page loads the menu through `/api/menu`; a built-in menu fallback is used if the live menu cannot be loaded.
-2. **Login when needed:** Customer login is centralized at `/login`. A cart/login flow can include `next=/cart` so the user returns to checkout after authenticating.
+1. **Browse:** The home page loads the menu through `/api/menu`; a built-in menu fallback is used if the live menu cannot be loaded. Menu items show the customer price, markup and average item rating, or “New” without ratings.
+2. **Login when ordering:** Browsing is public. Checkout prompts phone OTP sign-in; the local cart is preserved through authentication and the user returns to checkout.
 3. **Profile:** `/profile` and `/api/profile` support editable name, phone, age, unique username and up to eight labeled addresses (Home, Office, College, PG, Hostel or a custom label). Each address has separate optional flat/room and required area/colony/hostel fields; city defaults to Indore and PIN code is not collected. A map pin can be saved during checkout. The profile API is customer-only; username uniqueness is enforced by the database schema.
 4. **Build cart:** The cart stores selected item IDs, quantities and supported add-ons in browser local storage. The UI shows the minimum-order shortfall and matching item suggestions.
 5. **Checkout validation:** Saved profile addresses are loaded into checkout and can be edited or replaced manually. After a successful order, the selected address and confirmed map pin are saved back to the profile. `POST /api/orders` requires a customer session, name, valid Indian mobile number, delivery address and map pin. The server re-reads active menu prices rather than trusting browser prices. Quote-only items cannot be checked out as normal items; add-ons are validated against the menu item.
-6. **Order totals:** Delivery is ₹29 below a ₹199 gross item subtotal and free at or above it; add-ons are ₹19 each, and the minimum total after coupon discount is ₹150. Coupons apply to item subtotal only; one code per order.
-7. **Payment:** Customer chooses COD or Razorpay. Razorpay order creation/payment verification is server-side; the Razorpay webhook also updates paid orders. An idempotency key prevents duplicate order creation on retries.
-8. **Order receipt and tracking:** `/account` shows orders, workflow status and rejection reason. Tracking uses `/api/orders/[id]/tracking`; the map can show the kitchen-to-delivery route and rider location during delivery. An order chat is available while the order permits it. Customers can review delivered orders once; kitchen/admin replies appear with the review.
-9. **Location privacy:** Customer delivery coordinates are collected with the order. The rider's live location is shared only for the assigned delivery while location sharing is active.
+6. **Order totals:** Item base and display prices are stored separately. Per-item markup is built into the displayed price; there is no separate delivery-fee line. The configurable minimum applies to the final customer total, with a shortfall message and disabled order button. Add-ons are included in item pricing.
+7. **Payment:** Customer checkout offers COD only. Razorpay server code is retained but its UI is hidden. An idempotency key prevents duplicate order creation on retries.
+8. **Order receipt and tracking:** `/account` shows order status and in-app updates. Customers can cancel only before kitchen acceptance. Tracking shows an estimated dotted kitchen-to-home path immediately; live rider location and the solid route appear only after rider dispatch. Customers can rate delivered orders and individual items.
+9. **Location privacy:** Customer delivery coordinates are collected with the order. The rider's live location is shared only for the assigned delivery while location sharing is active. Delivery completion requires cash confirmation, proximity and the app-generated OTP.
 
-Delivery completion no longer uses an OTP. Legacy OTP columns from earlier schema migrations remain in the database but are unused by the application.
+The customer sees an app-generated delivery OTP and admin can view it while the order is out for delivery. The rider must verify it before marking delivery complete.
 
 ## 5. Order lifecycle
 
@@ -80,64 +80,43 @@ ready ──rider confirms pickup──> picked_up ──> out_for_delivery
 out_for_delivery ──rider marks delivered──> delivered
 ```
 
-Admin can also cancel eligible active orders. The server checks valid transitions and uses an optimistic update so concurrent status changes do not silently overwrite each other.
+Only kitchen and rider APIs can perform order workflow actions. Admin order views are read-only; the server rejects admin order mutations.
 
 | Transition | Actor | Important rule |
 |---|---|---|
 | `pending_payment` → `placed` | Razorpay verification/webhook, or COD order path | Payment state is updated server-side |
-| `placed` → `accepted` | Kitchen or admin | Order enters the kitchen workflow |
-| `placed` → `rejected` | Kitchen or admin | Rejection reason is mandatory |
-| `accepted` → `preparing` → `ready` | Kitchen | Ready status immediately starts rider dispatch |
+| `placed` → `accepted` | Kitchen | Kitchen selects a 5, 10, 15 or 17 minute preparation estimate |
+| `placed` → `rejected` | Kitchen | Rejection reason is selected from predefined choices |
+| `accepted` → `preparing` → `ready` | Kitchen | Rider offers begin two minutes after kitchen acceptance |
 | `ready` → `picked_up` | Assigned rider | Rider must own the assignment |
 | `picked_up` → `out_for_delivery` | Assigned rider | Delivery location pin is required |
-| `out_for_delivery` → `delivered` | Assigned rider | Rider marks the handoff complete |
-| Eligible active state → `cancelled` | Admin | Releases active rider assignment/offers |
+| `out_for_delivery` → `delivered` | Assigned rider | Requires fresh GPS within 100m, cash receipt confirmation and delivery OTP |
+| `placed` → `cancelled` | Customer | Customer cancellation is allowed only before kitchen acceptance |
 
 If a paid order is rejected or cancelled, the system marks `refund_status` as `pending`. Admin must issue the refund in the payment provider and then record the refund reference (or record a failed attempt); the app does **not** automatically issue a Razorpay refund.
 
 ## 6. Admin workflow
 
-1. Admin signs in at `/admin` by password or secure email sign-in link.
-2. The page loads orders, menu, staff and customer cards through `/api/admin/orders`, `/api/admin/menu`, `/api/admin/staff` and `/api/admin/customers`.
-3. The admin can:
-   - See daily order/sales indicators, pending orders, online riders and outstanding COD value in dashboard cards.
-   - Change valid order statuses.
-   - Reject an order only with a reason.
-   - Assign or reassign a rider for accepted/preparing/ready orders. Manual assignment sends a 60-second rider offer; the rider must still accept.
-   - Clear a pending assignment to restart automatic dispatch.
-   - View rider online state, based on a fresh presence heartbeat.
-   - Activate/deactivate menu items and update prices.
-   - Assign `admin`, `kitchen` or `rider` roles to an existing account.
-   - View customer profile cards.
-   - Enable admin Web Push alerts for overdue kitchen acknowledgement and rider assignment issues.
-4. Admin can record manual refund outcomes for paid orders flagged for refund.
-5. After delivery, admin can confirm COD cash received from the rider, then record kitchen settlement. Online paid orders can also be marked settled to kitchen. These actions store admin ID and timestamps and are guarded against duplicate/concurrent updates.
-6. Each completed delivery earns the rider ₹29, including individual orders and each order in a bulk run. Admin records the payout after paying the rider; the rider panel shows delivered-order history, earned total and unpaid total.
-7. Admin order data refreshes by polling. The UI also marks orders that appear to be waiting on kitchen/rider action.
+1. Admin signs in at `/admin` with email and password. The dashboard shows tonight/open status, operational stats, current orders and active map locations.
+2. The sidebar links to Dashboard, Orders, Menu, Restaurants, Hisaab and Settings. Admin order panels are read-only; `/api/admin/orders` rejects order mutations.
+3. Admin manages per-item base price, customer price and markup. Editing either customer price or markup recalculates the other; commission-exempt items enforce zero markup/commission and show a live earnings split.
+4. Settings configure minimum order total, kitchen commission, rider/platform share and dispatch timeout. Kitchen views and rider views can be opened in read-only admin preview.
+5. Hisaab summarizes daily order sales and earnings. Kitchen, rider and platform settlement records are one-time per business day. COD deposit due is customer COD collected less rider earnings; recording “Jama hua” clears the pending balance.
+6. Admin can view the app-generated delivery OTP for an order out for delivery and receive Web Push alerts for overdue kitchen preparation or rider assignment.
 
-Dashboard counts are derived from the latest 100 orders loaded by the admin API, so they are operational indicators rather than complete accounting reports.
-
-The code does not currently implement a full reporting/analytics suite, stock quantity tracking, automatic refund execution, or a live admin map of all customers/riders.
+The accounting report is daily; live Supabase/authenticated behavior still requires deployment verification.
 
 ## 7. Kitchen workflow
 
 `/kitchen` renders the shared staff panel in kitchen mode. Kitchen staff sign in with an account whose `app_metadata.role` is `kitchen`.
 
 1. Staff select **Start Shift**. This activates alert sound and requests browser notification permission. Kitchen does not request GPS.
-2. The page polls `/api/kitchen/orders` every eight seconds.
-3. The board has three columns:
-   - **New:** `placed`
-   - **Preparing:** `accepted` and `preparing`
-   - **Ready:** `ready`
-4. Each card displays order number, customer first name, items, notes, and elapsed time since the order was placed.
-5. Kitchen actions:
-   - Accept a new order.
-   - Reject a new order with a required reason.
-   - Mark an accepted order as preparing.
-   - Mark a preparing order ready; this immediately offers the delivery to an available rider and sends a push alert.
+2. The page polls `/api/kitchen/orders`; the main board focuses on new and active orders.
+3. New-order cards show items and quantities and offer Accept or Reject. Accept requires a 5, 10, 15 or 17 minute estimate; reject uses a predefined reason.
+4. Kitchen can mark accepted orders as preparing and preparing orders ready. Rider dispatch starts two minutes after kitchen acceptance, not immediately on readiness.
 6. A repeating sound runs while unacknowledged new orders remain and the page is visible. A persistent browser notification is shown when permission is granted; dismissing it allows it to be shown again on a subsequent refresh.
-7. The service worker can display a Web Push notification while the app is backgrounded. The scheduled cron is disabled on Vercel Hobby, so repeated kitchen/admin overdue alerts are paused.
-8. Kitchen staff can open the per-order chat while the order is before pickup, and view/reply to customer reviews.
+7. The service worker can display a Web Push notification while the app is backgrounded. A Supabase `pg_cron` job calls `/api/cron/dispatch` every minute for repeated alerts and rider retries. Alert claims are atomic and use stable per-order notification tags to avoid duplicate notifications.
+8. Reviews and Earnings are separate tabs. Kitchen reviews show stars and short comments without customer identity; earnings use daily base sales less kitchen commission.
 
 Kitchen API responses intentionally exclude customer phone number and street address. The kitchen sees only the order information needed to prepare it.
 
@@ -153,25 +132,24 @@ Kitchen API responses intentionally exclude customer phone number and street add
 
 ### Automatic assignment
 
-1. When the kitchen or admin marks an order ready, the API immediately calls `dispatch_next_rider` and sends the selected rider a push offer.
-2. The database function selects an online rider with a fresh location, no active delivery and no other open offer. Candidates are ordered by distance from the order's delivery pin.
-3. A rider gets one offer at a time. Offers expire after 60 seconds. The rider must accept or decline; an accepted offer sets `assigned_rider_id`.
-4. The rider must accept the offer in the rider panel. With the Vercel cron disabled, timed-out/offline offers are not automatically retried; admin can manually assign an available rider.
-5. Scheduled admin alerts for expired offers or unavailable riders are paused until an external scheduler is configured.
+1. Dispatch is offered two minutes after kitchen acceptance. The database selects a fresh online rider, supporting up to two active/queued orders.
+2. Offers have a configurable acceptance timeout (120 seconds by default). Riders accept or reject with a predefined reason. Reminders repeat until response; admin alerts report the delayed role and elapsed time.
+3. After the first delivery completes, the next queued offer is dispatched automatically.
+5. Repeated admin alerts and retries use Supabase `pg_cron` to call `/api/cron/dispatch`; the admin repeat interval is configurable in Settings.
 6. Database row locks, advisory locks/trigger logic and unique indexes protect against assigning one rider to multiple active orders or creating multiple active offers for a rider under concurrent requests.
 
 Automatic rider dispatch starts only when the order reaches `ready`. Manual rider assignment remains available for accepted, preparing or ready orders.
 
 ### Pickup and delivery
 
-1. The rider sees active assigned orders and pending offers from `/api/rider/orders`. The response excludes customer phone number and item details.
+1. The rider sees active assigned orders and pending offers from `/api/rider/orders`. The response includes the COD total and does not expose customer phone number.
 2. On the offer card, the rider can accept or decline. The client polls offers and displays the time remaining.
 3. Once accepted and the order is ready, the rider confirms pickup.
 4. Rider starts delivery and shares GPS through `/api/rider/location`. The API accepts location only for an assigned order in `out_for_delivery`.
 5. Customer tracking can display the rider location while the delivery is active.
-6. Rider marks the delivery complete after handoff; the server records the status and rider earnings.
+6. Rider marks delivery complete only after confirming cash, entering the customer-visible OTP and being within 100 metres of the customer pin.
 7. Rider has a Contact Admin link. The rider API does not expose customer phone numbers.
-8. Rider history lists delivered orders, fixed ₹29 earnings per order, and unpaid/paid totals. Admin records the payout after making it externally; the app does not initiate a transfer.
+8. Rider earnings and net COD deposit due are calculated from each order's earnings split; daily deposit status is recorded in Hisaab.
 
 Batch assignment/routing is not implemented. The ₹29 policy is applied per delivered order; a future bulk run would accrue ₹29 for each order.
 
@@ -214,15 +192,13 @@ The secured retry/alert endpoint `/api/cron/dispatch` remains available and requ
 
 ### Payments
 
-- Payment methods: COD and Razorpay.
-- Razorpay order creation and signature verification are server-side; the Razorpay webhook can update payment state.
-- Delivery completion no longer uses an OTP.
-- Actual refunds are issued manually in the payment provider. Admin records the provider reference or a failed outcome in the admin panel; there is no automatic refund API integration.
-- For COD orders, admin records rider cash handover after delivery, then confirms settlement to the kitchen. For paid Razorpay orders, admin can record per-order kitchen settlement after delivery. This is bookkeeping only; no bank transfer is initiated by the app.
+- Customer checkout currently offers COD only. Razorpay UI is hidden, while server-side order creation, verification and webhook code remain available.
+- Delivery completion requires an app-generated OTP, rider confirmation of cash received, and fresh rider GPS within 100 metres of the customer pin.
+- Daily settlement bookkeeping does not initiate a bank transfer. Admin records kitchen/rider/platform settlement and COD deposit status in Hisaab.
 
-### WhatsApp
+### Customer notifications
 
-The project has a server-side WhatsApp Business Cloud API integration configured through environment variables. Restaurant/staff notifications avoid customer name, phone number and address. WhatsApp delivery/retry depends on credentials/template configuration and has not been live-tested in this phase.
+Order updates are displayed in the in-app status timeline and may be delivered through Web Push when customers enable it. No WhatsApp order notifications are sent.
 
 ### Maps
 
@@ -264,18 +240,14 @@ Customer delivery pins and active rider GPS are used by Leaflet/OpenStreetMap vi
 
 ## 15. Database and migration order
 
-The existing schema contains menu, customer/profile, orders, order status events and rider location data. Phase 1 adds workflow/rejection/refund fields and legacy OTP columns while preserving the old status field. The OTP columns remain unused by the application. Phase 2 adds rider presence, offers, queue, staff push subscriptions, constraints, triggers and RPC functions. Phase 3 adds chat messages and order reviews/replies, with RLS and Realtime publication setup. Phase 4 adds audit fields for manual refunds, per-order COD/kitchen settlement, and rider earnings/payout. Phase 5 adds admin-configured coupons and order discount fields. Phase 6 adds private customer push subscriptions.
+The existing schema contains menu, customer/profile, orders, order status events and rider location data. Apply `supabase/migrations/20261212000000_pricing_settlement_operations.sql` for per-item pricing/exemptions, order earnings, daily settlements/deposits, review data and dispatch changes. The migration is additive and assumes the existing `supabase/schema.sql` baseline has already been applied.
 
 For an existing database:
 
 1. Back up the project/database first.
-2. Run only the marked additive **Phase 1** migration section of `supabase/schema.sql`.
-3. Run the marked additive **Phase 2** section after Phase 1.
-4. Run the marked additive **Phase 3** section after Phase 2.
-5. Run the marked additive **Phase 4** section after Phase 3.
-6. Run the marked additive **Phase 5** section after Phase 4.
-7. Run the marked additive **Phase 6** section after Phase 5.
-8. Confirm the schema/functions exist, then test with dedicated customer/admin/kitchen/rider accounts.
+2. Confirm the existing `supabase/schema.sql` baseline and prior app migrations are applied.
+3. Apply the new dated migration through the project's normal Supabase migration process.
+4. Confirm the schema/functions exist, then test with dedicated customer/admin/kitchen/rider accounts.
 
 The SQL additions are written with `IF NOT EXISTS`/`CREATE OR REPLACE` patterns and contain no `DROP` or `TRUNCATE` statements. The user reports running the phases; database-specific execution and rerun behavior still need verification. If legacy orders already contain duplicate active assignments, the unique index creation is conditional; resolve any pre-existing duplicate assignments before relying on that index.
 
@@ -286,16 +258,17 @@ The SQL additions are written with `IF NOT EXISTS`/`CREATE OR REPLACE` patterns 
 | Variable(s) | Used for |
 |---|---|
 | `NEXT_PUBLIC_SITE_URL` | Application origin/redirects |
-| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Google One Tap Web client ID; same client must be enabled in Supabase Auth |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser Supabase Auth/client |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only API database operations; never expose to browser |
+| Supabase Phone Auth and SMS provider | Customer phone OTP; must be enabled in Supabase Auth |
+| `DELIVERY_OTP_SECRET` | Preferred secret for delivery OTP encryption/verification |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Razorpay checkout and webhook |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_RECIPIENT_PHONE`, `WHATSAPP_TEMPLATE_NAME`, `WHATSAPP_TEMPLATE_LANGUAGE`, `WHATSAPP_GRAPH_API_VERSION` | WhatsApp Business Cloud API |
 | `CRON_SECRET` | Protects scheduled dispatch endpoint; use a strong random value of at least 32 characters |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Staff and customer Web Push |
 | `NEXT_PUBLIC_KITCHEN_LATITUDE`, `NEXT_PUBLIC_KITCHEN_LONGITUDE` | Exact cafe map origin instead of approximate fallback |
 
-Web Push has no separate paid push vendor requirement, but VAPID configuration and browser permission are required. The current **Vercel Hobby** plan does not support a one-minute cron. Ready-order rider offers are event-triggered; scheduled retries and repeated overdue alerts are paused.
+Web Push has no separate paid push vendor requirement, but VAPID configuration and browser permission are required. Configure an external scheduler to call `/api/cron/dispatch` for delayed offers, retries and repeated overdue alerts.
 
 ## 17. What is implemented versus still pending
 
@@ -330,6 +303,8 @@ Web Push has no separate paid push vendor requirement, but VAPID configuration a
 - A dedicated automated test runner is not configured in `package.json`.
 
 ## 18. Validation performed
+
+The latest implementation passed `npm run build` and focused Node tests for per-item pricing/reconciliation and delivery OTP handling. Live Supabase SQL execution, phone/SMS provider setup, authenticated end-to-end testing and external cron scheduling remain deployment prerequisites.
 
 - `npm run build` passed after customer order-status push was added.
 - `node --check` passed for the customer-push route, admin/kitchen/rider status APIs, and shared push helpers.

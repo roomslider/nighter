@@ -1,15 +1,15 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import Razorpay from "razorpay";
 import { requireCustomer } from "../../../lib/auth.js";
 import { jsonError, readJson } from "../../../lib/http.js";
 import { getSupabaseAdmin } from "../../../lib/supabase-admin.js";
-import { isWhatsAppConfigured, notifyRestaurant } from "../../../lib/whatsapp.js";
 import { notifyCustomerOrderStatusSafely } from "../../../lib/customer-push.js";
 import { notifyPendingKitchenOrders } from "../../../lib/kitchen-notifications.js";
-import { deliveryFeeForSubtotal } from "../../../lib/order-pricing.js";
+import { orderEarningsForItems } from "../../../lib/order-pricing.js";
 import { couponDiscountInr, isCouponActive, normalizeCouponCode } from "../../../lib/coupons.js";
-import { workflowStatus } from "../../../lib/order-workflow.js";
+import { canTransition, updateOrderWorkflow, workflowStatus } from "../../../lib/order-workflow.js";
 import { MINIMUM_ORDER_TOTAL_INR } from "../../../lib/order-pricing.js";
+import { createDeliveryOtp, readDeliveryOtp } from "../../../lib/delivery-otp.js";
 
 export const runtime = "nodejs";
 
@@ -82,7 +82,7 @@ export async function POST(request) {
       typeof longitude !== "number" || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
     return jsonError("Choose your delivery location on the map.", 400);
   }
-  if (!["razorpay", "cod"].includes(paymentMethod)) return jsonError("Choose a valid payment method.", 400);
+  if (paymentMethod !== "cod") return jsonError("Cash on delivery is the only available payment method right now.", 400);
   if (typeof requestedCouponCode === "string" && requestedCouponCode.trim() && !couponCode) {
     return jsonError("Coupon code format is invalid.", 400);
   }
@@ -128,7 +128,7 @@ export async function POST(request) {
   const itemIds = [...new Set(normalizedItems.map((item) => item.id))];
   const { data: menuRows, error: menuError } = await supabase
     .from("menu_items")
-    .select("id,name,category,subcategory,price_inr,quote_only,has_addons,active")
+    .select("id,name,category,subcategory,price_inr,base_price_inr,display_price_inr,commission_exempt,quote_only,has_addons,active")
     .in("id", itemIds)
     .eq("active", true);
   if (menuError) {
@@ -136,6 +136,21 @@ export async function POST(request) {
     return jsonError("Could not validate the cart against the current menu.", 500);
   }
 
+  const { data: settingsRows, error: settingsError } = await supabase
+    .from("app_settings")
+    .select("key,value")
+    .in("key", [
+      "minimum_order_total",
+      "kitchen_commission_percent", "rider_share_percent", "platform_share_percent", "restaurant_open"
+    ]);
+  if (settingsError) {
+    console.error("Could not load checkout pricing settings:", settingsError.message);
+    return jsonError("Order pricing is unavailable.", 503);
+  }
+  const settings = Object.fromEntries((settingsRows || []).map(({ key, value }) => [key, value]));
+  if (settings.restaurant_open === false) {
+    return jsonError("The restaurant is closed right now. Please try again later.", 409);
+  }
   const menuById = new Map(menuRows.map((item) => [item.id, item]));
   const orderItems = [];
   for (const requested of normalizedItems) {
@@ -149,7 +164,14 @@ export async function POST(request) {
     const addons = [];
     if (requested.cheese) addons.push({ name: "Cheese", price_inr: ADDON_PRICE_INR });
     if (requested.paneer) addons.push({ name: "Paneer", price_inr: ADDON_PRICE_INR });
-    const unitPrice = menuItem.price_inr + addons.reduce((sum, addon) => sum + addon.price_inr, 0);
+    const basePrice = menuItem.base_price_inr ?? menuItem.price_inr;
+    const commissionExempt = menuItem.commission_exempt === true;
+    const displayPrice = commissionExempt
+      ? basePrice
+      : menuItem.display_price_inr ?? basePrice;
+    const addonPrice = addons.reduce((sum, addon) => sum + addon.price_inr, 0);
+    const baseUnitPrice = basePrice + addonPrice;
+    const unitPrice = displayPrice + addonPrice;
     orderItems.push({
       menu_item_id: menuItem.id,
       name: menuItem.name,
@@ -157,13 +179,17 @@ export async function POST(request) {
       subcategory: menuItem.subcategory,
       quantity: requested.quantity,
       addons,
+      commission_exempt: commissionExempt,
+      base_unit_price_inr: baseUnitPrice,
       unit_price_inr: unitPrice,
+      markup_unit_price_inr: displayPrice - basePrice,
+      base_line_total_inr: baseUnitPrice * requested.quantity,
       line_total_inr: unitPrice * requested.quantity
     });
   }
 
   const grossSubtotal = orderItems.reduce((sum, item) => sum + item.line_total_inr, 0);
-  const deliveryFee = deliveryFeeForSubtotal(grossSubtotal);
+  const deliveryFee = 0;
   let discount = 0;
   if (couponCode) {
     const { data: coupon, error: couponError } = await supabase
@@ -183,34 +209,37 @@ export async function POST(request) {
   }
   const subtotal = grossSubtotal - discount;
   const total = subtotal + deliveryFee;
-  let minimumTotalInr = MINIMUM_ORDER_TOTAL_INR;
-  try {
-    const { data: setting, error: settingError } = await getSupabaseAdmin()
-      .from("app_settings")
-      .select("value")
-      .eq("key", "minimum_order_total")
-      .maybeSingle();
-    if (!settingError) {
-      const configuredMinimum = Number(setting?.value);
-      if (Number.isInteger(configuredMinimum) && configuredMinimum >= 0) {
-        minimumTotalInr = configuredMinimum;
-      }
-    }
-  } catch {
-    // Fall back to the configured default when settings storage is unavailable.
-  }
+  const configuredMinimum = Number(settings.minimum_order_total);
+  const minimumTotalInr = Number.isInteger(configuredMinimum) && configuredMinimum >= 0
+    ? configuredMinimum
+    : MINIMUM_ORDER_TOTAL_INR;
   if (total < minimumTotalInr) {
-    return jsonError(`The minimum order total is ₹${minimumTotalInr} including delivery.`, 422, {
+    return jsonError(`The minimum order total is ₹${minimumTotalInr}.`, 422, {
       amountToMinimum: minimumTotalInr - total,
       subtotal,
       deliveryFee
     });
   }
+  const earnings = orderEarningsForItems(
+    orderItems,
+    Number(settings.kitchen_commission_percent ?? 30),
+    Number(settings.rider_share_percent ?? 50)
+  );
   if (paymentMethod === "razorpay" && (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET)) {
     return jsonError("Online payments are not configured yet.", 503);
   }
 
   const number = orderNumber();
+  const id = randomUUID();
+  let deliveryOtp = null;
+  if (paymentMethod === "cod") {
+    try {
+      deliveryOtp = createDeliveryOtp(id);
+    } catch (error) {
+      console.error("Could not configure delivery verification:", error.message);
+      return jsonError("Delivery verification is not configured.", 503);
+    }
+  }
   let razorpayOrder = null;
   if (paymentMethod === "razorpay") {
     try {
@@ -231,6 +260,7 @@ export async function POST(request) {
   }
 
   const order = {
+    id,
     order_number: number,
     idempotency_key: idempotencyKey,
     customer_id: user?.id || null,
@@ -243,6 +273,12 @@ export async function POST(request) {
     items: orderItems,
     subtotal_inr: subtotal,
     gross_subtotal_inr: grossSubtotal,
+    base_subtotal_inr: earnings.baseSubtotalInr,
+    markup_inr: earnings.markupInr,
+    commission_inr: earnings.commissionInr,
+    kitchen_earning_inr: earnings.kitchenEarningInr,
+    rider_earning_inr: earnings.riderEarningInr,
+    platform_earning_inr: earnings.platformEarningInr,
     discount_inr: discount,
     coupon_code: couponCode || null,
     delivery_fee_inr: deliveryFee,
@@ -253,6 +289,12 @@ export async function POST(request) {
     workflow_status: paymentMethod === "razorpay" ? "pending_payment" : "placed",
     refund_status: "none",
     cod_cash_status: paymentMethod === "cod" ? "pending_rider" : null,
+    delivery_otp_hash: deliveryOtp?.hash || null,
+    delivery_otp_ciphertext: deliveryOtp?.ciphertext || null,
+    delivery_otp_iv: deliveryOtp?.iv || null,
+    delivery_otp_tag: deliveryOtp?.tag || null,
+    delivery_otp_attempts: 0,
+    delivery_otp_verified_at: null,
     kitchen_settlement_status: "pending",
     razorpay_order_id: razorpayOrder?.id || null,
     notification_status: "pending"
@@ -294,19 +336,7 @@ export async function POST(request) {
   let notificationStatus = "pending";
   let notificationWarning = null;
   if (paymentMethod === "cod") {
-    if (!isWhatsAppConfigured()) {
-      notificationStatus = "failed";
-      notificationWarning = "Order saved, but WhatsApp restaurant notifications are not configured.";
-    } else {
-      try {
-        await notifyRestaurant({ ...order, order_number: number });
-        notificationStatus = "sent";
-      } catch (error) {
-        notificationStatus = "failed";
-        notificationWarning = "Order saved, but the restaurant notification failed.";
-        console.error("Restaurant WhatsApp notification failed:", error.message);
-      }
-    }
+    notificationStatus = "sent";
     const { error: notificationError } = await supabase
       .from("orders")
       .update({ notification_status: notificationStatus })
@@ -341,7 +371,7 @@ export async function GET(request) {
 
   const { data, error } = await supabase
     .from("orders")
-    .select("id,customer_id,order_number,customer_name,customer_phone,delivery_address,items,subtotal_inr,gross_subtotal_inr,discount_inr,coupon_code,delivery_fee_inr,total_inr,payment_method,payment_status,status,workflow_status,rejection_reason,refund_status,created_at,delivery_latitude,delivery_longitude,order_status_events(status,note,created_at)")
+    .select("id,customer_id,order_number,customer_name,customer_phone,delivery_address,items,subtotal_inr,gross_subtotal_inr,discount_inr,coupon_code,delivery_fee_inr,total_inr,payment_method,payment_status,status,workflow_status,rejection_reason,refund_status,created_at,delivery_latitude,delivery_longitude,estimated_ready_at,delivery_otp_ciphertext,delivery_otp_iv,delivery_otp_tag,order_status_events(status,note,created_at),order_reviews(id)")
     .eq("customer_id", user.id)
     .order("created_at", { ascending: false })
     .limit(50);
@@ -350,9 +380,64 @@ export async function GET(request) {
     return jsonError("Could not load order history.", 500);
   }
   const orders = data.map((order) => {
-    const safeOrder = { ...order, status: workflowStatus(order) };
+    const status = workflowStatus(order);
+    const safeOrder = {
+      ...order,
+      status,
+      deliveryOtp: status === "out_for_delivery" ? readDeliveryOtp(order.id, {
+        ciphertext: order.delivery_otp_ciphertext,
+        iv: order.delivery_otp_iv,
+        tag: order.delivery_otp_tag
+      }) : null,
+      has_review: Array.isArray(order.order_reviews) && order.order_reviews.length > 0
+    };
     delete safeOrder.customer_id;
+    delete safeOrder.delivery_otp_ciphertext;
+    delete safeOrder.delivery_otp_iv;
+    delete safeOrder.delivery_otp_tag;
+    delete safeOrder.order_reviews;
     return safeOrder;
   });
   return Response.json({ orders }, { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function PATCH(request) {
+  const access = await requireCustomer(request);
+  if (access.response) return access.response;
+  const input = await readJson(request);
+  if (typeof input?.orderId !== "string" || input.action !== "cancel") {
+    return jsonError("Order cancellation request is invalid.", 400);
+  }
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: current, error: currentError } = await supabase
+      .from("orders")
+      .select("id,order_number,customer_id,status,workflow_status,payment_status")
+      .eq("id", input.orderId)
+      .eq("customer_id", access.user.id)
+      .maybeSingle();
+    if (currentError) throw currentError;
+    if (!current) return jsonError("Order not found.", 404);
+    if (workflowStatus(current) !== "placed" || !canTransition("placed", "cancelled")) {
+      return jsonError("Orders can only be cancelled before the kitchen accepts them.", 409);
+    }
+    const order = await updateOrderWorkflow(supabase, current, "cancelled", {
+      fields: {
+        assigned_rider_id: null,
+        ...(current.payment_status === "paid" ? { refund_status: "pending" } : {})
+      },
+      note: "Customer cancelled before kitchen acceptance."
+    });
+    if (!order) return jsonError("The order was accepted by the kitchen before cancellation completed.", 409);
+    const customerNotification = await notifyCustomerOrderStatusSafely(
+      supabase,
+      access.user.id,
+      current.order_number,
+      "cancelled"
+    );
+    return Response.json({ order, customerNotification });
+  } catch (error) {
+    console.error("Could not cancel customer order:", error.message);
+    return jsonError("Could not cancel this order.", 500);
+  }
 }

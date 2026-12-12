@@ -17,7 +17,6 @@ export default function DeliveryTracker({
   accessToken,
   compact = false,
   immersive = false,
-  orderCreatedAt,
   showRiderCard = true,
   onTracking,
   onDistance
@@ -26,7 +25,6 @@ export default function DeliveryTracker({
   const [message, setMessage] = useState("Loading live delivery location…");
   const [roadSeconds, setRoadSeconds] = useState(null);
   const [clock, setClock] = useState(() => Date.now());
-  const [firstSeenAt] = useState(() => Date.now());
 
   useEffect(() => {
     let active = true;
@@ -62,7 +60,7 @@ export default function DeliveryTracker({
 
   if (!tracking) {
     return immersive
-      ? <div className={styles.immersiveMapLoading} role="status">{message}</div>
+      ? <div className={styles.statusOnlyLoading} role="status">{message}</div>
       : <p className="portal-muted" role="status">{message}</p>;
   }
   if (!tracking.destination) {
@@ -71,15 +69,43 @@ export default function DeliveryTracker({
       : <p className="portal-muted" role="status">Delivery map is not available for this order yet.</p>;
   }
 
-  const orderStart = orderCreatedAt ? Date.parse(orderCreatedAt) : firstSeenAt;
-  const elapsedMinutes = Math.floor(Math.max(0, clock - (Number.isFinite(orderStart) ? orderStart : firstSeenAt)) / 60_000);
-  const initialMinutesRemaining = Math.max(1, 12 - elapsedMinutes);
+  const readyAt = tracking.estimatedReadyAt ? Date.parse(tracking.estimatedReadyAt) : NaN;
+  const preparationEstimate = Number.isFinite(readyAt)
+    ? `${Math.min(17, Math.max(1, Math.ceil((readyAt - clock) / 60_000)))} min`
+    : tracking.status === "placed" ? "Waiting for kitchen" : "Updating…";
   const riderOnRoute = tracking.status === "out_for_delivery" && Boolean(tracking.rider);
   const roadMinutes = roadSeconds !== null ? Math.max(1, Math.ceil(roadSeconds / 60)) : null;
   const estimate = riderOnRoute
     ? roadMinutes === null ? "Calculating…" : `${roadMinutes} min`
-    : `${initialMinutesRemaining} min`;
+    : preparationEstimate;
   const statusLabel = getOrderUpdateCopy(tracking.status || "placed").label;
+
+  if (tracking.status !== "out_for_delivery") {
+    return (
+      <section className={`${styles.tracker} ${compact ? styles.compact : ""} ${immersive ? styles.immersive : ""} ${styles.statusOnly}`} aria-label="Order status">
+        <div className={`${styles.status} ${immersive ? styles.immersiveStatus : ""}`}>
+          <p role="status">{message}</p>
+          <p><strong>Status: {statusLabel}</strong></p>
+          {["accepted", "preparing"].includes(tracking.status) && (
+            <p>Kitchen estimate · {estimate}</p>
+          )}
+        </div>
+        {!["delivered", "cancelled", "rejected"].includes(tracking.status) && tracking.destination && tracking.kitchen && (
+          <div className={styles.mapFrame} id={`delivery-map-${orderId}`}>
+            <DeliveryMap
+              mode="track"
+              tracking={compact}
+              showFullscreen={!immersive}
+              estimated
+              destination={tracking.destination}
+              kitchen={tracking.kitchen}
+              onDuration={onDuration}
+            />
+          </div>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section className={`${styles.tracker} ${compact ? styles.compact : ""} ${immersive ? styles.immersive : ""}`} aria-label="Live delivery tracking">
@@ -87,6 +113,9 @@ export default function DeliveryTracker({
         <div className={styles.status}>
           <p role="status">{message}</p>
           <p><strong>Status: {statusLabel}</strong> · Estimated {estimate}</p>
+          {tracking.deliveryOtp && (
+            <p className={styles.deliveryOtp}>Share with rider at delivery · <strong>{tracking.deliveryOtp}</strong></p>
+          )}
         </div>
       )}
       <div className={styles.mapFrame} id={`delivery-map-${orderId}`}>
@@ -94,6 +123,7 @@ export default function DeliveryTracker({
           mode="track"
           tracking={compact}
           showFullscreen={!immersive}
+          estimated={!tracking.rider}
           destination={tracking.destination}
           rider={tracking.rider && { latitude: tracking.rider.latitude, longitude: tracking.rider.longitude }}
           kitchen={tracking.kitchen}
@@ -108,6 +138,9 @@ export default function DeliveryTracker({
         <div className={styles.status}>
           <p role="status">{message}</p>
           <p><strong>Status: {statusLabel}</strong> · Estimated {estimate}</p>
+          {tracking.deliveryOtp && (
+            <p className={styles.deliveryOtp}>Share with rider at delivery · <strong>{tracking.deliveryOtp}</strong></p>
+          )}
         </div>
       )}
     </section>

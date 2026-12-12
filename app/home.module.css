@@ -537,8 +537,23 @@
 .offerCard strong { max-width: 250px; color: var(--customer-text); font-size: 18px; line-height: 1.25; }
 .offerCard small { color: var(--customer-muted); font-size: 12px; }
 .offerDelivery { background: linear-gradient(120deg, #263724, #172833 70%); }
+.nightRider { display: inline-flex; width: max-content; align-items: center; gap: 5px; font-weight: 800; letter-spacing: .08em; }
+.nightRiderFlame { display: inline-block; font-size: 18px; transform-origin: 50% 80%; animation: night-rider-flame .65s ease-in-out infinite alternate; }
+@keyframes night-rider-flame {
+  from { filter: brightness(.9) drop-shadow(0 0 2px #ff5b12); transform: scale(.9) rotate(-6deg); }
+  to { filter: brightness(1.25) drop-shadow(0 0 7px #ff8a1f); transform: scale(1.12) rotate(6deg); }
+}
+.cravingContent { display: grid; gap: 7px; animation: craving-copy-arrive .35s ease both; }
+@keyframes craving-copy-arrive {
+  from { opacity: .35; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nightRiderFlame, .cravingContent { animation: none; }
+}
 .offerCoupon { background: linear-gradient(120deg, #382a20, #172833 72%); }
 .offerNight { background: linear-gradient(120deg, #24243a, #172833 72%); }
+.offerCravings { background: linear-gradient(120deg, #3a1f38, #242039 72%); }
 .menu { width: min(100%, 1280px); padding: 0 16px; }
 .category { margin: 18px 0 24px; scroll-margin-top: 156px; }
 .category h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; color: var(--customer-text); font-size: 19px; }
@@ -622,6 +637,11 @@
 .foodSummary { display: none; }
 .foodCardFooter { display: flex; min-height: 42px; align-items: center; justify-content: space-between; gap: 6px; }
 .foodPrice { color: var(--customer-text); font-size: 14px; font-weight: 850; }
+.foodPrice { display: grid; min-width: 0; gap: 1px; white-space: normal; }
+.foodPrice small { color: var(--customer-muted); font-size: 9px; font-weight: 600; }
+.itemRating { flex: 0 0 auto; color: var(--customer-accent-strong); font-size: 10px; font-weight: 800; white-space: nowrap; }
+.detailPrice { align-items: center; gap: 8px; }
+.detailPrice strong { max-width: 75%; text-align: right; font-size: 13px; }
 .addButton, .quantity button {
   display: grid;
   min-width: 44px;

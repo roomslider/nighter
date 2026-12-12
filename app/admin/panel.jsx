@@ -5,6 +5,7 @@ import { createBrowserClient } from "@supabase/ssr";
 import PasswordLogin from "../auth/password-login";
 import StaffReviews from "../reviews/staff-reviews";
 import { uploadMenuImage } from "../../lib/cloudinary-upload.js";
+import DeliveryMap from "../maps/delivery-map";
 
 const NEXT_ORDER_STATUSES = {
   placed: ["accepted", "rejected", "cancelled"],
@@ -25,6 +26,20 @@ function pushKeyFromBase64(value) {
   const padded = `${value}${"=".repeat((4 - value.length % 4) % 4)}`;
   const bytes = window.atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(bytes, (character) => character.charCodeAt(0));
+}
+
+function itemSettlementPreview(baseValue, customerValue, exempt, commissionRate, riderRate) {
+  const base = Number(baseValue);
+  const customer = Number(customerValue);
+  if (!Number.isInteger(base) || base < 0 || !Number.isInteger(customer) || customer < base) {
+    return null;
+  }
+  const markup = exempt ? 0 : customer - base;
+  const commission = exempt ? 0 : Math.round(base * Number(commissionRate || 0) / 100);
+  const kitchen = base - commission;
+  const pool = commission + markup;
+  const rider = Math.round(pool * Number(riderRate || 0) / 100);
+  return { kitchen, rider, platform: pool - rider, commission, markup };
 }
 
 function PageViewsChart({ daily }) {
@@ -79,7 +94,6 @@ function PageViewsChart({ daily }) {
 export default function AdminPanel() {
   const [supabase, setSupabase] = useState(null);
   const [session, setSession] = useState(null);
-  const [email, setEmail] = useState("");
   const [orders, setOrders] = useState([]);
   const [historyOrders, setHistoryOrders] = useState([]);
   const [historyHasMore, setHistoryHasMore] = useState(false);
@@ -87,6 +101,18 @@ export default function AdminPanel() {
   const [menu, setMenu] = useState([]);
   const [coupons, setCoupons] = useState([]);
   const [minimumOrderTotalInr, setMinimumOrderTotalInr] = useState("99");
+  const [kitchenCommissionPercent, setKitchenCommissionPercent] = useState("30");
+  const [riderSharePercent, setRiderSharePercent] = useState("50");
+  const [platformSharePercent, setPlatformSharePercent] = useState("50");
+  const [riderAcceptanceTimeoutSeconds, setRiderAcceptanceTimeoutSeconds] = useState("120");
+  const [adminAlertIntervalSeconds, setAdminAlertIntervalSeconds] = useState("60");
+  const [restaurantOpen, setRestaurantOpen] = useState(true);
+  const [kitchenLatitude, setKitchenLatitude] = useState("22.6952336");
+  const [kitchenLongitude, setKitchenLongitude] = useState("75.8658768");
+  const [hisaab, setHisaab] = useState(null);
+  const [todayHisaab, setTodayHisaab] = useState(null);
+  const [hisaabDate, setHisaabDate] = useState(INDIA_DATE.format(new Date()));
+  const [liveMap, setLiveMap] = useState({ customers: [], riders: [] });
   const [staff, setStaff] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [analytics, setAnalytics] = useState(null);
@@ -94,7 +120,10 @@ export default function AdminPanel() {
   const [analyticsBusy, setAnalyticsBusy] = useState(false);
   const [staffEmail, setStaffEmail] = useState("");
   const [staffRole, setStaffRole] = useState("kitchen");
+  const [removingStaffId, setRemovingStaffId] = useState("");
   const [prices, setPrices] = useState({});
+  const [customerPrices, setCustomerPrices] = useState({});
+  const [itemMarkups, setItemMarkups] = useState({});
   const [descriptions, setDescriptions] = useState({});
   const [menuNames, setMenuNames] = useState({});
   const [menuCategories, setMenuCategories] = useState({});
@@ -154,10 +183,12 @@ export default function AdminPanel() {
       api("/api/admin/customers"),
       api("/api/admin/coupons"),
       api("/api/admin/settings"),
-      api("/api/admin/analytics")
+      api("/api/admin/analytics"),
+      api(`/api/admin/hisaab?date=${INDIA_DATE.format(new Date())}`),
+      api("/api/admin/live-map")
     ]);
     const errors = [];
-    const [orderResult, historyResult, menuResult, staffResult, customerResult, couponResult, settingsResult, analyticsResult] = results;
+    const [orderResult, historyResult, menuResult, staffResult, customerResult, couponResult, settingsResult, analyticsResult, hisaabResult, mapResult] = results;
     if (orderResult.status === "fulfilled") {
       setOrders(orderResult.value.orders);
     } else errors.push(`Orders: ${orderResult.reason.message}`);
@@ -168,7 +199,21 @@ export default function AdminPanel() {
     if (menuResult.status === "fulfilled") {
       const menuData = menuResult.value;
       setMenu(menuData.items);
-      setPrices(Object.fromEntries(menuData.items.map((item) => [item.id, item.price_inr ?? ""])));
+      setPrices(Object.fromEntries(menuData.items.map((item) => [
+        item.id,
+        item.base_price_inr ?? item.price_inr ?? ""
+      ])));
+      setCustomerPrices(Object.fromEntries(menuData.items.map((item) => [
+        item.id,
+        item.display_price_inr ?? item.base_price_inr ?? item.price_inr ?? ""
+      ])));
+      setItemMarkups(Object.fromEntries(menuData.items.map((item) => {
+        const base = item.base_price_inr ?? item.price_inr ?? 0;
+        const display = item.commission_exempt
+          ? base
+          : item.display_price_inr ?? base;
+        return [item.id, Math.max(0, display - base)];
+      })));
       setDescriptions(Object.fromEntries(menuData.items.map((item) => [item.id, item.description ?? ""])));
       setMenuNames(Object.fromEntries(menuData.items.map((item) => [item.id, item.name ?? ""])));
       setMenuCategories(Object.fromEntries(menuData.items.map((item) => [item.id, item.category ?? ""])));
@@ -181,7 +226,16 @@ export default function AdminPanel() {
     if (couponResult.status === "fulfilled") setCoupons(couponResult.value.coupons);
     else errors.push(`Coupons: ${couponResult.reason.message}`);
     if (settingsResult.status === "fulfilled") {
-      setMinimumOrderTotalInr(String(settingsResult.value.minimumOrderTotalInr));
+      const settings = settingsResult.value;
+      setMinimumOrderTotalInr(String(settings.minimumOrderTotalInr));
+      setKitchenCommissionPercent(String(settings.kitchenCommissionPercent));
+      setRiderSharePercent(String(settings.riderSharePercent));
+      setPlatformSharePercent(String(settings.platformSharePercent));
+      setRiderAcceptanceTimeoutSeconds(String(settings.riderAcceptanceTimeoutSeconds));
+      setAdminAlertIntervalSeconds(String(settings.adminAlertIntervalSeconds));
+      setRestaurantOpen(settings.restaurantOpen);
+      setKitchenLatitude(String(settings.kitchenLatitude));
+      setKitchenLongitude(String(settings.kitchenLongitude));
     } else errors.push(`Settings: ${settingsResult.reason.message}`);
     if (analyticsResult.status === "fulfilled") {
       setAnalytics(analyticsResult.value);
@@ -190,10 +244,24 @@ export default function AdminPanel() {
       setAnalyticsError(analyticsResult.reason.message);
       errors.push(`Analytics: ${analyticsResult.reason.message}`);
     }
+    if (hisaabResult.status === "fulfilled") {
+      setTodayHisaab(hisaabResult.value);
+      if (hisaabDate === INDIA_DATE.format(new Date())) setHisaab(hisaabResult.value);
+    }
+    else errors.push(`Hisaab: ${hisaabResult.reason.message}`);
+    if (mapResult.status === "fulfilled") setLiveMap(mapResult.value);
+    else errors.push(`Live map: ${mapResult.reason.message}`);
     setMessage(errors.length ? `Some admin data could not be loaded. ${errors.join(" ")}` : "");
   }
 
   useEffect(() => { loadAdminData(); }, [session]);
+
+  useEffect(() => {
+    if (session?.user.app_metadata?.role !== "admin") return;
+    api(`/api/admin/hisaab?date=${hisaabDate}`)
+      .then(setHisaab)
+      .catch((error) => setMessage(error.message));
+  }, [session, hisaabDate]);
 
   async function refreshAnalytics() {
     setAnalyticsBusy(true);
@@ -242,27 +310,23 @@ export default function AdminPanel() {
     return () => window.clearInterval(interval);
   }, [session]);
 
-  async function sendMagicLink(event) {
-    event.preventDefault();
-    if (!supabase) return;
-    setBusy(true);
-    const { error } = await supabase.auth.signInWithOtp({
-      email: email.trim(),
-      options: { emailRedirectTo: `${window.location.origin}/admin` }
-    });
-    setMessage(error ? error.message : "Check your email for the secure admin sign-in link.");
-    setBusy(false);
-  }
-
   async function updateMenu(item) {
     try {
       const body = { id: item.id, active: item.active };
-      if (prices[item.id] !== "" && prices[item.id] !== null) body.priceInr = Number(prices[item.id]);
+      if (prices[item.id] !== "" && prices[item.id] !== null) {
+        body.basePriceInr = Number(prices[item.id]);
+        body.customerPriceInr = Number(customerPrices[item.id]);
+        body.markupInr = Number(itemMarkups[item.id]);
+        body.commissionExempt = item.commission_exempt === true;
+      } else if (item.quote_only) {
+        body.quoteOnly = true;
+      }
       body.name = String(menuNames[item.id] ?? "").trim();
       body.category = String(menuCategories[item.id] ?? "").trim();
       body.subcategory = String(menuSubcategories[item.id] ?? "").trim();
       body.description = String(descriptions[item.id] ?? "").trim();
-      await api("/api/admin/menu", { method: "PATCH", body: JSON.stringify(body) });
+      const result = await api("/api/admin/menu", { method: "PATCH", body: JSON.stringify(body) });
+      setMenu((current) => current.map((entry) => entry.id === item.id ? result.item : entry));
       setMessage(`${item.name} saved.`);
       await loadAdminData();
     } catch (error) {
@@ -348,16 +412,67 @@ export default function AdminPanel() {
   async function saveMinimumOrder(event) {
     event.preventDefault();
     const minimum = Number(minimumOrderTotalInr);
-    if (!Number.isInteger(minimum) || minimum < 0) {
-      setMessage("Enter a valid minimum order amount.");
+    const commission = Number(kitchenCommissionPercent);
+    const riderShare = Number(riderSharePercent);
+    const platformShare = Number(platformSharePercent);
+    const timeout = Number(riderAcceptanceTimeoutSeconds);
+    const alertInterval = Number(adminAlertIntervalSeconds);
+    const latitude = Number(kitchenLatitude);
+    const longitude = Number(kitchenLongitude);
+    if (!Number.isInteger(minimum) || minimum < 0 ||
+        !Number.isFinite(commission) || commission < 0 || commission > 100 ||
+        !Number.isFinite(riderShare) || !Number.isFinite(platformShare) ||
+        riderShare < 0 || platformShare < 0 || riderShare + platformShare !== 100 ||
+        !Number.isInteger(timeout) || timeout < 30 || timeout > 600 ||
+        !Number.isInteger(alertInterval) || alertInterval < 60 || alertInterval > 3600 ||
+        !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+        !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      setMessage("Check the pricing, commission, payout split, and timeout values.");
       return;
     }
     try {
       await api("/api/admin/settings", {
         method: "PATCH",
-        body: JSON.stringify({ minimumOrderTotalInr: minimum })
+        body: JSON.stringify({
+          minimumOrderTotalInr: minimum,
+          kitchenCommissionPercent: commission,
+          riderSharePercent: riderShare,
+          platformSharePercent: platformShare,
+          riderAcceptanceTimeoutSeconds: timeout,
+          adminAlertIntervalSeconds: alertInterval,
+          restaurantOpen,
+          kitchenLatitude: latitude,
+          kitchenLongitude: longitude
+        })
       });
-      setMessage(`Minimum order updated to ₹${minimum}.`);
+      setMessage("Order, payout, alert, restaurant, and kitchen location settings saved.");
+      await loadAdminData();
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
+  async function recordDailySettlement(recipient) {
+    try {
+      await api("/api/admin/hisaab", {
+        method: "PATCH",
+        body: JSON.stringify({ action: "settle", date: hisaab.summary.date, recipient })
+      });
+      setMessage(`${recipient[0].toUpperCase()}${recipient.slice(1)} daily settlement recorded.`);
+      await loadAdminData();
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
+  async function recordCodDeposit() {
+    try {
+      await api("/api/admin/hisaab", {
+        method: "PATCH",
+        body: JSON.stringify({ action: "deposit_cod", date: hisaab.summary.date })
+      });
+      setMessage("COD deposit recorded and cleared from the pending balance.");
+      await loadAdminData();
     } catch (error) {
       setMessage(error.message);
     }
@@ -426,6 +541,27 @@ export default function AdminPanel() {
       await loadAdminData();
     } catch (error) {
       setMessage(error.message);
+    }
+  }
+
+  async function removeStaffAccess(member) {
+    const roleLabel = member.role === "rider" ? "rider" : "kitchen";
+    if (!window.confirm(
+      `Remove ${roleLabel} access for ${member.email}? Their account and order history will remain, and they will have customer access.`
+    )) return;
+
+    setRemovingStaffId(member.id);
+    try {
+      await api("/api/admin/staff", {
+        method: "DELETE",
+        body: JSON.stringify({ userId: member.id })
+      });
+      setMessage(`${roleLabel} access removed for ${member.email}. Their account and history were kept.`);
+      await loadAdminData();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setRemovingStaffId("");
     }
   }
 
@@ -561,16 +697,14 @@ export default function AdminPanel() {
   const todayOrders = allOrders.filter((order) =>
     INDIA_DATE.format(new Date(order.created_at)) === todayInIndia
   );
-  const todaySales = todayOrders
-    .filter((order) => order.status === "delivered")
-    .reduce((sum, order) => sum + order.total_inr, 0);
+  const todaySales = todayHisaab?.summary?.foodSalesInr ??
+    todayOrders.filter((order) => order.status === "delivered").reduce((sum, order) => sum + order.total_inr, 0);
+  const todayCommission = todayHisaab?.summary?.commissionInr ??
+    todayOrders.reduce((sum, order) => sum + Number(order.commission_inr || 0), 0);
+  const todayDeliveryFees = todayHisaab?.summary?.deliveryFeeInr ??
+    todayOrders.reduce((sum, order) => sum + Number(order.delivery_fee_inr || 0), 0);
   const pendingOrderCount = orders.length;
   const onlineRiderCount = staff.filter((member) => member.role === "rider" && member.online).length;
-  const codPendingTotal = allOrders
-    .filter((order) => order.payment_method === "cod" &&
-      !["rejected", "cancelled"].includes(order.status) &&
-      order.cod_cash_status !== "received_by_admin")
-    .reduce((sum, order) => sum + order.total_inr, 0);
   const menuGroups = Array.from(menu.reduce((groups, item) => {
     const category = item.category || "Other";
     if (!groups.has(category)) groups.set(category, []);
@@ -601,23 +735,20 @@ export default function AdminPanel() {
           </div>
           <strong className="admin-order-total">₹{order.total_inr}</strong>
         </div>
-        {order.status === "placed" && Date.now() - new Date(order.created_at).getTime() >= 60000 &&
-          <p className="portal-error">Kitchen has not acknowledged this order for over 60 seconds.</p>}
+        {order.status === "placed" && Date.now() - new Date(order.created_at).getTime() >= 120000 &&
+          <p className="portal-error">Kitchen has not acknowledged this order for over two minutes.</p>}
+        {["accepted", "preparing"].includes(order.status) && order.estimated_ready_at &&
+          Date.parse(order.estimated_ready_at) <= Date.now() &&
+          <p className="portal-error">Kitchen preparation is past the estimated ready time.</p>}
         {["accepted", "preparing", "ready"].includes(order.status) && !order.assigned_rider_id &&
           <p className="portal-error">No rider has accepted yet. Offers retry automatically and admins are alerted after a timeout or when no rider is available.</p>}
+        {order.status === "out_for_delivery" && order.deliveryOtp &&
+          <p className="portal-success">Delivery OTP · <strong>{order.deliveryOtp}</strong></p>}
         <p>{order.delivery_address}</p>
         <p className="portal-muted">{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</p>
         {order.coupon_code && <p className="portal-success">Coupon {order.coupon_code} · discount ₹{order.discount_inr}</p>}
         {order.rejection_reason && <p className="portal-error">Rejection: {order.rejection_reason}</p>}
-        {order.refund_status === "pending" && (
-          <>
-            <p className="portal-error">Refund pending — issue it through the payment provider, then record the outcome.</p>
-            <div className="admin-order-actions">
-              <button disabled={busy} onClick={() => updateRefund(order, "processed")}>Mark refund issued</button>
-              <button className="admin-button-secondary" disabled={busy} onClick={() => updateRefund(order, "failed")}>Mark refund failed</button>
-            </div>
-          </>
-        )}
+        {order.refund_status === "pending" && <p className="portal-error">Refund pending</p>}
         {order.refund_status === "processed" &&
           <p className="portal-success">Refund issued · reference {order.refund_reference}</p>}
         {order.refund_status === "failed" &&
@@ -626,71 +757,20 @@ export default function AdminPanel() {
           <>
             <p>COD cash handover: {order.cod_cash_status === "received_by_admin"
               ? `Received by admin${order.cod_cash_received_at ? ` · ${new Date(order.cod_cash_received_at).toLocaleString()}` : ""}`
+              : order.cod_cash_status === "received_by_rider" ? "Collected by rider · pending admin deposit"
               : order.cod_cash_status === "pending_rider" ? "Pending from rider" : "Not recorded (legacy order)"}</p>
-            {order.status === "delivered" && order.cod_cash_status !== "received_by_admin" &&
-              order.cod_cash_status !== "not_applicable" && (
-                <button disabled={busy} onClick={() => updateSettlement(order, "cash_received")}>
-                  Confirm cash received from rider
-                </button>
-              )}
           </>
         )}
         {order.payment_method === "razorpay" && <p>Payment: {order.payment_status}</p>}
         {order.status === "delivered" && order.assigned_rider_id && (
           <>
             <p>Rider earning: ₹{order.rider_earning_inr ?? 29} · payout {order.rider_payout_status || "pending"}</p>
-            {order.rider_payout_status !== "paid" && (
-              <button disabled={busy} onClick={() => updateRiderPayout(order)}>
-                Record ₹{order.rider_earning_inr ?? 29} paid to rider
-              </button>
-            )}
           </>
         )}
         <p>Kitchen settlement: {order.kitchen_settlement_status === "settled"
           ? `Settled${order.kitchen_settled_at ? ` · ${new Date(order.kitchen_settled_at).toLocaleString()}` : ""}`
           : order.kitchen_settlement_status === "pending" ? "Pending" : "Not recorded (legacy order)"}</p>
-        {order.status === "delivered" &&
-          order.kitchen_settlement_status !== "settled" &&
-          ((order.payment_method === "cod" && order.cod_cash_status === "received_by_admin") ||
-            (order.payment_method === "razorpay" && order.payment_status === "paid")) && (
-          <button disabled={busy} onClick={() => updateSettlement(order, "kitchen_settled")}>
-            Mark settled to kitchen
-          </button>
-        )}
-        {!isHistory && (
-          <>
-            <label className="admin-order-status-control">
-              Update order status
-              <select
-                aria-label={`Update status for ${order.order_number}`}
-                value={order.status}
-                disabled={!NEXT_ORDER_STATUSES[order.status]?.length || busy}
-                onChange={(event) => updateStatus(order, event.target.value)}
-              >
-                {[order.status, ...(NEXT_ORDER_STATUSES[order.status] || [])].map((status) => (
-                  <option key={status} value={status}>{status.replaceAll("_", " ")}</option>
-                ))}
-              </select>
-            </label>
-            <label className="admin-rider-assignment">Rider assignment
-              <select
-                aria-label={`Rider assignment for ${order.order_number}`}
-                value={order.rider_assignment_mode === "manual"
-                  ? order.assigned_rider_id || order.pending_rider_id || "auto"
-                  : "auto"}
-                disabled={!["accepted", "preparing", "ready"].includes(order.status) || busy}
-                onChange={(event) => assignRider(order, event.target.value === "auto" ? "" : event.target.value)}
-              >
-                <option value="auto">Auto-assign · nearest available</option>
-                {staff.filter((member) => member.role === "rider").map((rider) => (
-                  <option key={rider.id} value={rider.id}>{rider.email} — {rider.online ? "online" : "offline"}</option>
-                ))}
-              </select>
-              {order.assigned_rider_id && order.rider_assignment_mode === "auto" &&
-                <small className="portal-muted">Auto-accepted by rider {staff.find((member) => member.id === order.assigned_rider_id)?.email || ""}</small>}
-            </label>
-          </>
-        )}
+        <p className="portal-muted">Admin order access is read-only.</p>
       </article>
     );
   }
@@ -701,12 +781,8 @@ export default function AdminPanel() {
       <h1>Nighters admin</h1>
       {!session ? (
         <section className="portal-card">
-          <p>Admin sign-in uses a secure email link. Only accounts assigned the admin role can manage the app.</p>
+          <p>Sign in with your admin email and password. Only accounts assigned the admin role can manage the app.</p>
           <PasswordLogin supabase={supabase} onMessage={setMessage} />
-          <form className="portal-form" onSubmit={sendMagicLink}>
-            <input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Admin email" aria-label="Admin email" />
-            <button disabled={busy || !supabase}>{busy ? "Sending…" : "Send sign-in link"}</button>
-          </form>
         </section>
       ) : !isAdmin ? (
         <section className="portal-card">
@@ -721,25 +797,30 @@ export default function AdminPanel() {
           </section>
           <section className="portal-card">
             <h2>Admin alerts</h2>
-            <p className="portal-muted">Enable Web Push for kitchen orders unacknowledged after 60 seconds and accepted orders still waiting for a rider.</p>
+            <p className="portal-muted">Enable Web Push for kitchen orders without an acknowledgement, or rider offers that remain unanswered after two minutes.</p>
             <button onClick={enableAdminAlerts}>Enable admin alerts</button>
           </section>
           <nav className="admin-nav" aria-label="Admin sections">
+            <a href="#admin-dashboard">Dashboard</a>
             <a href="#admin-orders">Orders</a>
-            <a href="#admin-order-history">Order history</a>
-            <a href="#admin-customers">Customers</a>
-            <a href="#admin-menu">Menu &amp; prices</a>
-            <a href="#admin-analytics">Analytics</a>
-            <a href="#admin-reviews">Reviews</a>
-            <a href="#admin-coupons">Coupons</a>
-            <a href="#admin-staff">Staff</a>
+            <a href="#admin-menu">Menu</a>
+            <a href="#admin-restaurants">Restaurants</a>
+            <a href="#admin-hisaab">Hisaab</a>
+            <a href="#admin-settings">Settings</a>
           </nav>
-          <section className="portal-stats" aria-label="Today's operations">
-            <article className="portal-card"><span>Today's orders</span><strong>{todayOrders.length}</strong></article>
-            <article className="portal-card"><span>Today's delivered sales</span><strong>₹{todaySales}</strong></article>
-            <article className="portal-card"><span>Pending orders</span><strong>{pendingOrderCount}</strong></article>
-            <article className="portal-card"><span>Online riders</span><strong>{onlineRiderCount}</strong></article>
-            <article className="portal-card"><span>COD cash outstanding</span><strong>₹{codPendingTotal}</strong></article>
+            <section className="admin-dashboard" id="admin-dashboard">
+              <header className="admin-dashboard-heading">
+                <div><p className="portal-muted">Tonight's operations</p><h2>Restaurant dashboard</h2></div>
+                <span className={`admin-open-status ${restaurantOpen ? "is-open" : "is-closed"}`}>
+                  {restaurantOpen ? "● Open tonight" : "● Closed"}
+                </span>
+              </header>
+            </section>
+            <section className="portal-stats" aria-label="Today's operations">
+              <article className="portal-card"><span>Orders today</span><strong>{hisaab?.summary?.orders ?? todayOrders.length}</strong></article>
+              <article className="portal-card"><span>Food sales today</span><strong>₹{todaySales}</strong></article>
+              <article className="portal-card"><span>Commission today</span><strong>₹{todayCommission}</strong></article>
+              <article className="portal-card"><span>Delivery fee today</span><strong>₹{todayDeliveryFees}</strong></article>
           </section>
           <details className="admin-section" id="admin-analytics">
             <summary className="admin-section-summary">
@@ -898,8 +979,104 @@ export default function AdminPanel() {
                             </button>
                           )}
                         </div>
+                        <div className="admin-menu-pricing">
+                          <label>
+                            Base / kitchen price (₹)
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={prices[item.id] ?? ""}
+                              onChange={(event) => {
+                                const value = event.target.value;
+                                setPrices({ ...prices, [item.id]: value });
+                                if (item.commission_exempt) {
+                                  setCustomerPrices({ ...customerPrices, [item.id]: value });
+                                  setItemMarkups({ ...itemMarkups, [item.id]: "0" });
+                                } else {
+                                  const markup = Number(itemMarkups[item.id] || 0);
+                                  setCustomerPrices({
+                                    ...customerPrices,
+                                    [item.id]: value === "" ? "" : String(Number(value) + markup)
+                                  });
+                                }
+                              }}
+                            />
+                          </label>
+                          <label>
+                            Customer price (₹)
+                            <input
+                              type="number"
+                              min={prices[item.id] || 0}
+                              step="1"
+                              value={customerPrices[item.id] ?? ""}
+                              disabled={item.commission_exempt === true || item.quote_only}
+                              onChange={(event) => {
+                                const value = event.target.value;
+                                setCustomerPrices({ ...customerPrices, [item.id]: value });
+                                setItemMarkups({
+                                  ...itemMarkups,
+                                  [item.id]: value === "" || prices[item.id] === ""
+                                    ? ""
+                                    : String(Number(value) - Number(prices[item.id]))
+                                });
+                              }}
+                            />
+                          </label>
+                          <label>
+                            Markup (₹)
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={itemMarkups[item.id] ?? ""}
+                              disabled={item.commission_exempt === true || item.quote_only}
+                              onChange={(event) => {
+                                const value = event.target.value;
+                                setItemMarkups({ ...itemMarkups, [item.id]: value });
+                                setCustomerPrices({
+                                  ...customerPrices,
+                                  [item.id]: value === "" || prices[item.id] === ""
+                                    ? ""
+                                    : String(Number(prices[item.id]) + Number(value))
+                                });
+                              }}
+                            />
+                          </label>
+                          <label className="admin-menu-exempt">
+                            <input
+                              type="checkbox"
+                              checked={item.commission_exempt === true}
+                              onChange={(event) => {
+                                const exempt = event.target.checked;
+                                setMenu(menu.map((entry) => entry.id === item.id
+                                  ? { ...entry, commission_exempt: exempt }
+                                  : entry));
+                                if (exempt) {
+                                  setCustomerPrices({ ...customerPrices, [item.id]: prices[item.id] });
+                                  setItemMarkups({ ...itemMarkups, [item.id]: "0" });
+                                }
+                              }}
+                            />
+                            Exempt from markup &amp; commission
+                          </label>
+                          {(() => {
+                            const preview = itemSettlementPreview(
+                              prices[item.id],
+                              customerPrices[item.id],
+                              item.commission_exempt === true,
+                              kitchenCommissionPercent,
+                              riderSharePercent
+                            );
+                            return preview ? (
+                              <p className="admin-menu-preview">
+                                Per item: kitchen ₹{preview.kitchen} · rider ₹{preview.rider} · platform ₹{preview.platform}
+                                <small>Commission ₹{preview.commission} · markup ₹{preview.markup}</small>
+                              </p>
+                            ) : <p className="portal-muted admin-menu-preview">Enter valid base and customer prices to preview earnings.</p>;
+                          })()}
+                        </div>
                         <div className="portal-form admin-menu-controls">
-                          <input aria-label={`Price for ${item.name}`} type="number" min="0" step="1" value={prices[item.id]} onChange={(event) => setPrices({ ...prices, [item.id]: event.target.value })} placeholder={item.quote_only ? "Set price (₹)" : "Price (₹)"} />
                           <label><input type="checkbox" checked={item.active} onChange={(event) => setMenu(menu.map((entry) => entry.id === item.id ? { ...entry, active: event.target.checked } : entry))} /> Available</label>
                           <button onClick={() => updateMenu(item)}>Save</button>
                         </div>
@@ -910,6 +1087,73 @@ export default function AdminPanel() {
               ))}
             </div>
           </details>
+          <section className="admin-section" id="admin-restaurants">
+            <header className="admin-section-summary">
+              <span><strong>Restaurants</strong><small>Tonight's kitchen, rider dispatch and live activity</small></span>
+              <span className="admin-section-count">{onlineRiderCount} rider{onlineRiderCount === 1 ? "" : "s"} online</span>
+            </header>
+            <div className="admin-section-content">
+              <div className="portal-row admin-readonly-links">
+                <a className="portal-button-link" href="/kitchen?adminView=1">Open kitchen · read-only</a>
+                <a className="portal-button-link" href="/rider?adminView=1">Open rider view · read-only</a>
+              </div>
+              {liveMap.customers.length || liveMap.riders.length ? (
+                <DeliveryMap
+                  mode="admin"
+                  markers={[
+                    ...liveMap.customers.map((marker) => ({ ...marker, type: "customer" })),
+                    ...liveMap.riders.map((marker) => ({ ...marker, type: "rider" }))
+                  ]}
+                />
+              ) : <p className="portal-muted">No active customer delivery pins or live riders right now.</p>}
+              <div className="admin-live-map-legend">
+                <span>● Active customer orders: {liveMap.customers.length}</span>
+                <span>● Live riders: {liveMap.riders.length}</span>
+              </div>
+            </div>
+          </section>
+          <section className="admin-section" id="admin-hisaab">
+            <header className="admin-section-summary">
+              <span><strong>Hisaab · daily settlement</strong><small>One-time kitchen, rider and platform settlement plus COD reconciliation</small></span>
+              <label className="admin-hisaab-date">Business date
+                <input type="date" value={hisaabDate} onChange={(event) => setHisaabDate(event.target.value)} />
+              </label>
+            </header>
+            <div className="admin-section-content">
+              {hisaab ? (
+                <>
+                  <div className="portal-stats admin-hisaab-stats">
+                    <article className="portal-card"><span>Delivered orders</span><strong>{hisaab.summary.orders}</strong></article>
+                    <article className="portal-card"><span>Kitchen sales · base prices</span><strong>₹{hisaab.summary.kitchenSalesInr}</strong></article>
+                    <article className="portal-card"><span>Kitchen net earnings</span><strong>₹{hisaab.summary.kitchenEarningsInr}</strong></article>
+                    <article className="portal-card"><span>COD collected</span><strong>₹{hisaab.summary.codCollectedInr}</strong></article>
+                    <article className="portal-card"><span>Pending rider deposit</span><strong>₹{hisaab.summary.riderDepositDueInr}</strong></article>
+                  </div>
+                  <div className="admin-settlement-list">
+                    {hisaab.settlements.map((settlement) => (
+                      <article className="portal-card portal-row" key={settlement.recipient}>
+                        <div>
+                          <strong>{settlement.recipient[0].toUpperCase()}{settlement.recipient.slice(1)} earnings · ₹{settlement.amount_inr}</strong>
+                          <p className="portal-muted">{settlement.status === "settled" ? "Settled once for this date" : "Pending daily settlement"}</p>
+                        </div>
+                        <button disabled={settlement.status === "settled"} onClick={() => recordDailySettlement(settlement.recipient)}>
+                          {settlement.status === "settled" ? "Settled" : "Mark settled"}
+                        </button>
+                      </article>
+                    ))}
+                    <article className="portal-card portal-row">
+                      <div><strong>COD collected · ₹{hisaab.codDeposit?.cod_collected_inr ?? 0}</strong>
+                        <p className="portal-muted">Rider earnings ₹{hisaab.codDeposit?.rider_earnings_inr ?? 0} · pending Jama ₹{hisaab.codDeposit?.pending_due_inr ?? 0}</p>
+                      </div>
+                      <button disabled={!hisaab.codDeposit || hisaab.codDeposit.status === "deposited"} onClick={recordCodDeposit}>
+                        {hisaab.codDeposit?.status === "deposited" ? "Jama hua" : "Mark Jama hua"}
+                      </button>
+                    </article>
+                  </div>
+                </>
+              ) : <p className="portal-muted">Hisaab data is not available yet.</p>}
+            </div>
+          </section>
           <details className="admin-section" id="admin-reviews">
             <summary className="admin-section-summary">
               <span><strong>Reviews</strong><small>Moderate customer feedback</small></span>
@@ -919,10 +1163,10 @@ export default function AdminPanel() {
               <StaffReviews accessToken={session.access_token} />
             </div>
           </details>
-          <details className="admin-section" id="admin-coupons">
+          <details className="admin-section" id="admin-settings">
             <summary className="admin-section-summary">
-              <span><strong>Coupons</strong><small>Create and manage discounts</small></span>
-              <span className="admin-section-count">{coupons.length} codes</span>
+              <span><strong>Settings</strong><small>Order pricing, restaurant status, coupons and staff</small></span>
+              <span className="admin-section-count">Pricing &amp; operations</span>
             </summary>
             <section className="portal-card admin-section-content">
             <form className="portal-form" onSubmit={saveMinimumOrder}>
@@ -938,9 +1182,38 @@ export default function AdminPanel() {
                   aria-label="Minimum order total in rupees"
                 />
               </label>
-              <button type="submit">Save minimum order</button>
+              <label>
+                Kitchen commission (% of base prices)
+                <input type="number" min="0" max="100" step="1" value={kitchenCommissionPercent} onChange={(event) => setKitchenCommissionPercent(event.target.value)} />
+              </label>
+              <label>Rider share (%)<input type="number" min="0" max="100" step="1" value={riderSharePercent} onChange={(event) => setRiderSharePercent(event.target.value)} /></label>
+              <label>Platform share (%)<input type="number" min="0" max="100" step="1" value={platformSharePercent} onChange={(event) => setPlatformSharePercent(event.target.value)} /></label>
+              <label>
+                Rider acceptance timeout (seconds)
+                <input type="number" min="30" max="600" step="1" value={riderAcceptanceTimeoutSeconds} onChange={(event) => setRiderAcceptanceTimeoutSeconds(event.target.value)} />
+              </label>
+              <label>
+                Admin alert repeat interval (seconds)
+                <input type="number" min="60" max="3600" step="60" value={adminAlertIntervalSeconds} onChange={(event) => setAdminAlertIntervalSeconds(event.target.value)} />
+              </label>
+              <label>
+                Fixed kitchen latitude
+                <input type="number" required min="-90" max="90" step="any" value={kitchenLatitude} onChange={(event) => setKitchenLatitude(event.target.value)} />
+              </label>
+              <label>
+                Fixed kitchen longitude
+                <input type="number" required min="-180" max="180" step="any" value={kitchenLongitude} onChange={(event) => setKitchenLongitude(event.target.value)} />
+              </label>
+              <label><input type="checkbox" checked={restaurantOpen} onChange={(event) => setRestaurantOpen(event.target.checked)} /> Open for orders tonight</label>
+              <button type="submit">Save settings</button>
             </form>
-            <p className="portal-muted">Minimum order is checked after coupon discounts and includes the delivery fee. Delivery remains ₹29 below ₹199 and free at ₹199 or above.</p>
+            <p className="portal-muted">Customer prices and markups are set per item in Menu. Commission applies to taxable base prices; exempt items go fully to the kitchen.</p>
+            <details className="admin-section admin-settings-extra" id="admin-coupons">
+              <summary className="admin-section-summary">
+                <span><strong>Coupons</strong><small>Create and manage discounts</small></span>
+                <span className="admin-section-count">{coupons.length} codes</span>
+              </summary>
+              <section className="portal-card admin-section-content">
             <form className="portal-form" onSubmit={saveCoupon}>
               <input
                 required
@@ -1003,32 +1276,45 @@ export default function AdminPanel() {
               ))}
               {!coupons.length && <p className="portal-muted">No coupons configured.</p>}
             </div>
-            </section>
-          </details>
-          <details className="admin-section" id="admin-staff">
-            <summary className="admin-section-summary">
-              <span><strong>Staff accounts</strong><small>Manage admin, kitchen, and rider access</small></span>
-              <span className="admin-section-count">{staff.length} accounts · {onlineRiderCount} riders online</span>
-            </summary>
-            <section className="portal-card admin-section-content">
-            <p className="portal-muted">The user must first sign in once with their email. Then assign their kitchen or rider role here.</p>
-            <form className="portal-form" onSubmit={assignRole}>
-              <input type="email" required value={staffEmail} onChange={(event) => setStaffEmail(event.target.value)} placeholder="Staff email" aria-label="Staff email" />
-              <select value={staffRole} onChange={(event) => setStaffRole(event.target.value)} aria-label="Staff role">
-                <option value="kitchen">Kitchen</option>
-                <option value="rider">Rider</option>
-                <option value="admin">Admin</option>
-              </select>
-              <button type="submit">Assign role</button>
-            </form>
-            <div className="portal-list">
-              {staff.map((member) => (
-                <div className="portal-row" key={member.id}>
-                  <span>{member.email}</span>
-                  <strong>{member.role}{member.role === "rider" ? ` · ${member.online ? "online" : "offline"}` : ""}</strong>
-                </div>
-              ))}
-            </div>
+              </section>
+            </details>
+            <details className="admin-section admin-settings-extra" id="admin-staff">
+              <summary className="admin-section-summary">
+                <span><strong>Staff accounts</strong><small>Manage admin, kitchen, and rider access</small></span>
+                <span className="admin-section-count">{staff.length} accounts · {onlineRiderCount} riders online</span>
+              </summary>
+              <section className="portal-card admin-section-content">
+              <p className="portal-muted">The user must first sign in once with their email. Then assign their kitchen or rider role here.</p>
+              <form className="portal-form" onSubmit={assignRole}>
+                <input type="email" required value={staffEmail} onChange={(event) => setStaffEmail(event.target.value)} placeholder="Staff email" aria-label="Staff email" />
+                <select value={staffRole} onChange={(event) => setStaffRole(event.target.value)} aria-label="Staff role">
+                  <option value="kitchen">Kitchen</option>
+                  <option value="rider">Rider</option>
+                  <option value="admin">Admin</option>
+                </select>
+                <button type="submit">Assign role</button>
+              </form>
+              <div className="admin-staff-list">
+                {staff.map((member) => (
+                  <div className="portal-row" key={member.id}>
+                    <span>{member.email}</span>
+                    <strong>{member.role}{member.role === "rider" ? ` · ${member.online ? "online" : "offline"}` : ""}</strong>
+                    {member.role === "rider" || member.role === "kitchen" ? (
+                      <button
+                        type="button"
+                        className="admin-button-secondary"
+                        disabled={removingStaffId === member.id}
+                        aria-label={`Remove ${member.role} access for ${member.email}`}
+                        onClick={() => removeStaffAccess(member)}
+                      >
+                        {removingStaffId === member.id ? "Removing…" : "Remove access"}
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+              </section>
+            </details>
             </section>
           </details>
         </>

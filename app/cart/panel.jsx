@@ -1,12 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useCart, useMenu } from "../app-providers";
-import { deliveryFeeForSubtotal } from "../../lib/order-pricing.js";
 import styles from "./cart.module.css";
 
-const MINIMUM_TOTAL = 99;
+const DEFAULT_MINIMUM_TOTAL = 99;
 const ADDON_PRICE = 19;
 const MAX_SUGGESTION_EXTRA = 50;
 
@@ -17,6 +16,18 @@ function priceFor(item, line) {
 export default function CartPanel({ onCheckout }) {
   const menu = useMenu();
   const { cart, setQuantity, toggleAddon, removeItem } = useCart();
+  const [minimumTotal, setMinimumTotal] = useState(DEFAULT_MINIMUM_TOTAL);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/settings", { cache: "no-store" })
+      .then((response) => response.json())
+      .then((settings) => {
+        const minimum = Number(settings.minimumOrderTotalInr);
+        if (active && Number.isInteger(minimum) && minimum >= 0) setMinimumTotal(minimum);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
   const itemsById = useMemo(
     () => new Map(menu.flatMap((category) => category.items).map((item) => [item.id, item])),
     [menu]
@@ -28,9 +39,8 @@ export default function CartPanel({ onCheckout }) {
       ? amount + priceFor(item, line) * line.quantity
       : amount, 0);
   const itemCount = lines.reduce((amount, { line }) => amount + line.quantity, 0);
-  const deliveryFee = deliveryFeeForSubtotal(subtotal);
-  const total = itemCount ? subtotal + deliveryFee : 0;
-  const remaining = Math.max(0, MINIMUM_TOTAL - total);
+  const total = itemCount ? subtotal : 0;
+  const remaining = Math.max(0, minimumTotal - total);
 
   const suggestedBundle = useMemo(() => {
     if (!remaining) return null;
@@ -95,12 +105,12 @@ export default function CartPanel({ onCheckout }) {
 
       <section className={styles.minimum}>
         <p>{!itemCount
-          ? `Add items to reach the ₹${MINIMUM_TOTAL} minimum (delivery included).`
+          ? `Add items to reach the ₹${minimumTotal} minimum.`
           : remaining
-            ? `Add ₹${remaining} more to reach the ₹${MINIMUM_TOTAL} minimum order.`
+            ? `Add ₹${remaining} more to reach the ₹${minimumTotal} minimum order.`
             : "Minimum reached — you're ready to order!"}</p>
         <div className={styles.progress}>
-          <span style={{ width: `${Math.min(total / MINIMUM_TOTAL * 100, 100)}%` }} />
+          <span style={{ width: `${minimumTotal ? Math.min(total / minimumTotal * 100, 100) : 100}%` }} />
         </div>
       </section>
 
@@ -123,6 +133,11 @@ export default function CartPanel({ onCheckout }) {
                       {(item.description || line.cheese || line.paneer) && (
                         <small>{[item.description, line.cheese && "+ Cheese", line.paneer && "+ Paneer"].filter(Boolean).join(" · ")}</small>
                       )}
+                      <small className={styles.priceBreakdown}>
+                        ₹{item.basePrice ?? item.price} base
+                        {Number(item.markupPrice ?? 0) > 0 && ` + ₹${item.markupPrice} markup`}
+                        {line.cheese || line.paneer ? " + add-ons" : ""}
+                      </small>
                       {item.hasAddons && !item.quoteOnly && (
                         <div className={styles.addons}>
                           <button
@@ -180,7 +195,7 @@ export default function CartPanel({ onCheckout }) {
               {remaining > 0 && suggestedBundle && (
                 <section className={styles.suggestions} aria-label="Suggested items to reach the minimum order">
                   <div className={styles.suggestionHeading}>
-                    <strong>₹{remaining} more to reach the ₹{MINIMUM_TOTAL} minimum</strong>
+                    <strong>₹{remaining} more to reach the ₹{minimumTotal} minimum</strong>
                     <span>
                       Suggested add-on total: ₹{suggestedBundle.totalPrice}
                       {suggestedBundle.totalPrice > remaining && ` (₹${suggestedBundle.totalPrice - remaining} extra)`}
@@ -203,8 +218,7 @@ export default function CartPanel({ onCheckout }) {
 
             <section className={styles.summary} aria-label="Order total">
               <div><span>Items subtotal</span><strong>₹{subtotal}</strong></div>
-              <div><span>Delivery</span><strong className={deliveryFee === 0 ? styles.freeDelivery : ""}>{deliveryFee === 0 ? "FREE" : `₹${deliveryFee}`}</strong></div>
-              <div className={styles.total}><span>Total (delivery included)</span><strong>₹{total}</strong></div>
+              <div className={styles.total}><span>Total</span><strong>₹{total}</strong></div>
             </section>
           </div>
 

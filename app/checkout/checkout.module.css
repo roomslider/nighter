@@ -364,6 +364,7 @@
 .orderItemInfo strong { color: var(--customer-text); }
 .orderItemInfo small { color: var(--customer-muted); }
 .orderItemInfo > span { color: var(--customer-text); font-size: 13px; }
+.priceBreakdown { color: var(--customer-muted) !important; }
 .orderAddons { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
 .orderAddons button {
   min-height: 36px;

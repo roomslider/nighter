@@ -2,23 +2,19 @@
 
 import Link from "next/link";
 import styles from "./checkout.module.css";
-import { FREE_DELIVERY_THRESHOLD_INR } from "../../lib/order-pricing.js";
 
 export default function OrderSummary({
   lines,
   setQuantity,
   toggleAddon,
   subtotal,
-  deliveryFee,
   discount,
   total,
   couponCode,
   onCouponChange,
   onApplyCoupon,
   couponBusy,
-  couponMessage,
-  paymentMethod,
-  onPaymentMethodChange
+  couponMessage
 }) {
   return (
     <>
@@ -32,6 +28,13 @@ export default function OrderSummary({
             </div>
             <div className={styles.orderItemInfo}>
               <strong>{item?.name || "Item no longer available"}</strong>
+              {item && !item.quoteOnly && (
+                <small className={styles.priceBreakdown}>
+                  ₹{item.basePrice ?? item.price} base
+                  {Number(item.markupPrice ?? 0) > 0 && ` + ₹${item.markupPrice} markup`}
+                  {(line.cheese || line.paneer) ? " + add-ons" : ""}
+                </small>
+              )}
               {(line.cheese || line.paneer) && (
                 <small>{[line.cheese && "Cheese", line.paneer && "Paneer"].filter(Boolean).join(" · ")}</small>
               )}
@@ -104,39 +107,12 @@ export default function OrderSummary({
       <section className={styles.bill} aria-label="Bill summary">
         <h2>Bill summary</h2>
         <div><span>Item total</span><strong>₹{subtotal}</strong></div>
-        <div><span>Delivery fee</span><strong>{deliveryFee ? `₹${deliveryFee}` : "FREE"}</strong></div>
-        <p className={styles.deliveryHint}>
-          {subtotal < FREE_DELIVERY_THRESHOLD_INR
-            ? `Add ₹${FREE_DELIVERY_THRESHOLD_INR - subtotal} more for free delivery`
-            : "Free delivery unlocked"}
-        </p>
         {discount > 0 && <div><span>Discount</span><strong>−₹{discount}</strong></div>}
         <div className={styles.grandTotal}><span>Grand total</span><strong>₹{total}</strong></div>
+        <p className={styles.deliveryHint}>Delivery is included in item pricing.</p>
       </section>
 
-      <fieldset className={styles.paymentMethods}>
-        <legend>Payment method</legend>
-        <label>
-          <input
-            type="radio"
-            name="checkout-payment"
-            value="cod"
-            checked={paymentMethod === "cod"}
-            onChange={() => onPaymentMethodChange("cod")}
-          />
-          <span>Cash on delivery</span>
-        </label>
-        <label>
-          <input
-            type="radio"
-            name="checkout-payment"
-            value="upi"
-            checked={paymentMethod === "upi"}
-            onChange={() => onPaymentMethodChange("upi")}
-          />
-          <span>UPI</span>
-        </label>
-      </fieldset>
+      <p className={styles.deliveryHint}>Payment: cash on delivery</p>
       <Link className={styles.addMoreLink} href="/">Add more items</Link>
     </>
   );

@@ -91,16 +91,13 @@ export async function PATCH(request) {
     if (typeof input.quoteOnly !== "boolean") return jsonError("Quote-only must be true or false.", 400);
     update.quote_only = input.quoteOnly;
   }
-  if (input.priceInr !== undefined) {
-    if (!Number.isInteger(input.priceInr) || input.priceInr < 0) {
-      return jsonError("Price must be a non-negative whole number.", 400);
-    }
-    update.price_inr = input.priceInr;
-    update.quote_only = false;
-  } else if (update.quote_only === false) {
-    return jsonError("Set a price when converting a quote-only item to a priced item.", 400);
-  } else if (update.quote_only === true) {
+  if (input.commissionExempt !== undefined && typeof input.commissionExempt !== "boolean") {
+    return jsonError("Commission exemption must be true or false.", 400);
+  }
+  if (update.quote_only === true) {
     update.price_inr = null;
+    update.base_price_inr = null;
+    update.display_price_inr = null;
   }
   if (Object.keys(update).length === 0) return jsonError("No menu fields were supplied.", 400);
   update.updated_at = new Date().toISOString();
@@ -110,6 +107,53 @@ export async function PATCH(request) {
     supabase = getSupabaseAdmin();
   } catch {
     return jsonError("Menu storage is not configured.", 503);
+  }
+
+  const hasPricingInput = ["basePriceInr", "customerPriceInr", "markupInr", "commissionExempt", "priceInr"]
+    .some((key) => Object.hasOwn(input, key));
+  if (hasPricingInput && update.quote_only !== true) {
+    const { data: current, error: currentError } = await supabase
+      .from("menu_items")
+      .select("id,price_inr,base_price_inr,display_price_inr,commission_exempt,quote_only")
+      .eq("id", input.id)
+      .maybeSingle();
+    if (currentError) throw currentError;
+    if (!current) return jsonError("Menu item not found.", 404);
+    const currentBase = current.base_price_inr ?? current.price_inr;
+    const currentDisplay = current.display_price_inr ?? currentBase;
+    const rawBase = input.basePriceInr ?? input.priceInr ?? currentBase;
+    const basePrice = Number(rawBase);
+    if (!Number.isInteger(basePrice) || basePrice < 0) {
+      return jsonError("Base price must be a non-negative whole number.", 400);
+    }
+    const commissionExempt = input.commissionExempt ?? current.commission_exempt === true;
+    const rawCustomerPrice = input.customerPriceInr;
+    const rawMarkup = input.markupInr;
+    const customerPrice = rawCustomerPrice === undefined ? undefined : Number(rawCustomerPrice);
+    const markup = rawMarkup === undefined ? undefined : Number(rawMarkup);
+    if ((customerPrice !== undefined && (!Number.isInteger(customerPrice) || customerPrice < basePrice)) ||
+        (markup !== undefined && (!Number.isInteger(markup) || markup < 0))) {
+      return jsonError("Customer price and markup must be whole rupee amounts, and customer price cannot be below base price.", 400);
+    }
+    if (customerPrice !== undefined && markup !== undefined && customerPrice !== basePrice + markup) {
+      return jsonError("Customer price must equal base price plus markup.", 400);
+    }
+    if (commissionExempt && ((customerPrice !== undefined && customerPrice !== basePrice) ||
+        (markup !== undefined && markup !== 0))) {
+      return jsonError("Commission-exempt items must have zero markup and customer price equal to base price.", 400);
+    }
+    const priorMarkup = Math.max(0, Number(currentDisplay || 0) - Number(currentBase || 0));
+    const nextMarkup = commissionExempt
+      ? 0
+      : markup ?? (customerPrice !== undefined ? customerPrice - basePrice : priorMarkup);
+    const displayPrice = basePrice + nextMarkup;
+    update.price_inr = basePrice;
+    update.base_price_inr = basePrice;
+    update.display_price_inr = displayPrice;
+    update.commission_exempt = commissionExempt;
+    update.quote_only = false;
+  } else if (update.quote_only === false) {
+    return jsonError("Set the base price to convert a quote-only item to a priced item.", 400);
   }
 
   const { data, error } = await supabase

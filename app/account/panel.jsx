@@ -145,7 +145,7 @@ export default function AccountPanel({
   const isCurrent = view === "current";
   const currentOrder = orderConfirmation
     ? orders.find((order) => order.id === orderConfirmation.orderId)
-    : visibleOrders[0];
+    : visibleOrders[0] || orders.find((order) => order.status === "delivered" && !order.has_review);
   const confirmedOrder = orderConfirmation
     ? orders.find((order) => order.id === orderConfirmation.orderId)
     : null;
@@ -245,6 +245,9 @@ export default function AccountPanel({
         pushEnabled={pushEnabled}
         pushBusy={pushBusy}
         onEnableNotifications={enableOrderNotifications}
+        onOrderCancelled={(orderId) => setOrders((current) => current.map((item) =>
+          item.id === orderId ? { ...item, status: "cancelled", workflow_status: "cancelled" } : item
+        ))}
         message={message}
         notice={orderConfirmation?.notice}
       />
@@ -322,6 +325,7 @@ export default function AccountPanel({
                             <div>
                               <strong>{copy.label}</strong>
                               <p>{copy.body}</p>
+                              {event.status === "accepted" && event.note && <p>{event.note}</p>}
                               <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
                             </div>
                           </li>
@@ -331,7 +335,7 @@ export default function AccountPanel({
                 )}
                 <OrderChat orderId={order.id} accessToken={session.access_token} />
                 {order.status === "delivered" &&
-                  <OrderReview orderId={order.id} accessToken={session.access_token} />}
+                  <OrderReview orderId={order.id} accessToken={session.access_token} items={order.items} />}
               </article>
             )) : (
               <p className="portal-muted">

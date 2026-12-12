@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart, useMenu } from "../app-providers";
 import OrderSummary from "./order-summary";
-import { deliveryFeeForSubtotal, MINIMUM_ORDER_TOTAL_INR } from "../../lib/order-pricing.js";
+import { MINIMUM_ORDER_TOTAL_INR } from "../../lib/order-pricing.js";
 import { DELIVERY_HUB, isDeliveryAvailable } from "../../lib/delivery-config.js";
 import { reverseGeocode } from "../../lib/geocoding.js";
 import styles from "./checkout.module.css";
@@ -55,11 +55,13 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   const menu = useMenu();
   const { cart, cartLoaded, setQuantity, toggleAddon, clearCart } = useCart();
   const areaWasEdited = useRef(false);
+  const locationSelectedRef = useRef(false);
   const requestKey = useRef({ key: "", fingerprint: "" });
   const supabase = useRef(null);
 
   const [step, setStep] = useState("confirm");
   const [mapCenter, setMapCenter] = useState(INITIAL_CENTER);
+  const [deliveryHub, setDeliveryHub] = useState(DELIVERY_HUB);
   const [location, setLocation] = useState(null);
   const [locationSelected, setLocationSelected] = useState(false);
   const [locationLoading, setLocationLoading] = useState(false);
@@ -77,7 +79,6 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     name: "",
     phone: ""
   });
-  const [paymentMethod, setPaymentMethod] = useState("cod");
   const [couponCode, setCouponCode] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [couponMessage, setCouponMessage] = useState("");
@@ -86,6 +87,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   const [error, setError] = useState("");
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [minimumTotalInr, setMinimumTotalInr] = useState(MINIMUM_ORDER_TOTAL_INR);
+  const [restaurantOpen, setRestaurantOpen] = useState(true);
 
   const itemsById = useMemo(
     () => new Map(menu.flatMap((category) => category.items).map((item) => [item.id, item])),
@@ -101,12 +103,11 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     ? amount + (item.price + (line.cheese ? ADDON_PRICE_INR : 0) +
       (line.paneer ? ADDON_PRICE_INR : 0)) * line.quantity
     : amount, 0);
-  const deliveryFee = deliveryFeeForSubtotal(subtotal);
   const couponIsCurrent = appliedCoupon?.subtotalInr === subtotal &&
     appliedCoupon.code === couponCode.trim().toUpperCase();
   const discount = couponIsCurrent ? appliedCoupon.discountInr : 0;
-  const total = subtotal + deliveryFee - discount;
-  const serviceable = locationSelected && !locationBusy && isDeliveryAvailable(mapCenter);
+  const total = subtotal - discount;
+  const serviceable = locationSelected && !locationBusy && isDeliveryAvailable(mapCenter, deliveryHub);
 
   useEffect(() => {
     let active = true;
@@ -114,7 +115,16 @@ export default function CheckoutPanel({ onOrderPlaced }) {
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Could not load order settings.");
-        if (active) setMinimumTotalInr(Number(result.minimumOrderTotalInr) || MINIMUM_ORDER_TOTAL_INR);
+        const minimum = Number(result.minimumOrderTotalInr);
+        if (active && Number.isInteger(minimum) && minimum >= 0) setMinimumTotalInr(minimum);
+        if (active) setRestaurantOpen(result.restaurantOpen !== false);
+        const latitude = Number(result.kitchenLatitude);
+        const longitude = Number(result.kitchenLongitude);
+        if (active && Number.isFinite(latitude) && Number.isFinite(longitude)) {
+          const hub = { latitude, longitude };
+          setDeliveryHub(hub);
+          setMapCenter((current) => locationSelectedRef.current ? current : hub);
+        }
       })
       .catch((settingError) => {
         if (active) console.warn("Could not load the minimum order setting.", settingError);
@@ -137,6 +147,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
           phone: savedDraft.phone
         });
         setMapCenter({ latitude: savedDraft.lat, longitude: savedDraft.lng });
+        locationSelectedRef.current = true;
         setLocationSelected(true);
         setLocation({
           name: savedDraft.area,
@@ -255,6 +266,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
 
   const updateMapCenter = useCallback((center) => {
     areaWasEdited.current = false;
+    locationSelectedRef.current = true;
     setLocationSelected(true);
     setLocationLoading(true);
     setLocationError("");
@@ -397,7 +409,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   async function placeOrder() {
     setError("");
     if (!session?.access_token) {
-      setToast("Sign in to place your order.");
+      setToast("Verify your phone number to place your order.");
       return;
     }
     if (!savedAddress || !serviceable || !cartLoaded || !lines.length) return;
@@ -414,7 +426,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
       return;
     }
     if (total < minimumTotalInr) {
-      setError(`The minimum order total is ${formatCurrency(minimumTotalInr)} including delivery.`);
+      setError(`The minimum order total is ${formatCurrency(minimumTotalInr)}.`);
       return;
     }
     if (couponCode.trim() && !couponIsCurrent) {
@@ -433,7 +445,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
         latitude: savedAddress.lat,
         longitude: savedAddress.lng
       },
-      paymentMethod: paymentMethod === "upi" ? "razorpay" : "cod",
+      paymentMethod: "cod",
       couponCode: couponIsCurrent ? appliedCoupon.code : "",
       items: lines.map(({ line }) => ({
         id: line.id,
@@ -519,6 +531,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
       session?.access_token && savedAddress && serviceable && cartLoaded &&
       savedAddress.house.trim() && lines.length && !unavailable &&
       total >= minimumTotalInr && policyAccepted && !busy
+      && restaurantOpen
     );
 
     return (
@@ -549,6 +562,9 @@ export default function CheckoutPanel({ onOrderPlaced }) {
         {savedAddress && !serviceable && (
           <p className={styles.errorText} role="status">Delivery is not available at this address. Choose another pin.</p>
         )}
+        {!restaurantOpen && (
+          <p className={styles.errorText} role="status">The restaurant is closed right now. Check back later.</p>
+        )}
         {savedAddress && !savedAddress.house.trim() && (
           <p className={styles.errorText} role="status">Add a flat, house, or room number to this address before placing your order.</p>
         )}
@@ -564,7 +580,6 @@ export default function CheckoutPanel({ onOrderPlaced }) {
             setQuantity={setQuantity}
             toggleAddon={toggleAddon}
             subtotal={subtotal}
-            deliveryFee={deliveryFee}
             discount={discount}
             total={total}
             couponCode={couponCode}
@@ -574,8 +589,6 @@ export default function CheckoutPanel({ onOrderPlaced }) {
             couponMessage={appliedCoupon && !couponIsCurrent
               ? "Cart changed — apply the coupon again."
               : couponMessage}
-            paymentMethod={paymentMethod}
-            onPaymentMethodChange={setPaymentMethod}
           />
         )}
 
@@ -592,7 +605,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
           <p className={styles.loadingText}>Checking your account…</p>
         ) : !session ? (
           <button type="button" className={styles.secondaryButton} onClick={continueToLogin}>
-            Sign in to place your order
+            Continue with phone verification
           </button>
         ) : null}
         <label className={styles.policyConsent}>
@@ -617,7 +630,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
             </button>
           ) : (
             <button type="button" disabled={!authReady} onClick={continueToLogin}>
-              Sign in
+              Verify phone
             </button>
           )}
         </div>

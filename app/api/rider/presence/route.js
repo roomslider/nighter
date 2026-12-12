@@ -75,7 +75,12 @@ export async function POST(request) {
               title: "New delivery offer",
               body: `Order ${offer.orderNumber} · accept within 60 seconds`,
               url: "/rider",
-              tag: `rider-offer-${offer.offerId}`
+              tag: `rider-offer-${offer.offerId}`,
+              role: "rider",
+              type: "rider_offer",
+              offerId: offer.offerId,
+              orderId: offer.orderId,
+              expiresAt: offer.expiresAt
             });
           } catch (pushError) {
             console.error("Could not notify a rider about a queued offer:", pushError.message);

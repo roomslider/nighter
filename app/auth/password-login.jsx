@@ -2,15 +2,6 @@
 
 import { useState } from "react";
 
-function phoneForSupabase(value) {
-  const trimmed = value.trim();
-  const digits = trimmed.replace(/\D/g, "");
-  if (/^[6-9]\d{9}$/.test(digits)) return `+91${digits}`;
-  if (/^91[6-9]\d{9}$/.test(digits)) return `+${digits}`;
-  if (/^\+\d{8,15}$/.test(trimmed)) return trimmed;
-  return "";
-}
-
 export default function PasswordLogin({ supabase, onMessage, customerMode = false, redirectTo }) {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -22,11 +13,8 @@ export default function PasswordLogin({ supabase, onMessage, customerMode = fals
   async function signIn() {
     if (!supabase || busy) return;
     const identity = identifier.trim();
-    const credentials = identity.includes("@")
-      ? { email: identity.toLowerCase(), password }
-      : { phone: phoneForSupabase(identity), password };
-    if (!credentials.email && !credentials.phone) {
-      onMessage("Enter your email or a valid phone number with country code.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identity)) {
+      onMessage("Enter a valid email address.");
       return;
     }
     if (!password) {
@@ -37,9 +25,17 @@ export default function PasswordLogin({ supabase, onMessage, customerMode = fals
     setBusy(true);
     onMessage("");
     try {
-      const { error } = await supabase.auth.signInWithPassword(credentials);
-      if (error) onMessage(error.message);
-      else setPassword("");
+      const { error } = await supabase.auth.signInWithPassword({
+        email: identity.toLowerCase(),
+        password
+      });
+      if (error) {
+        onMessage(error.message.toLowerCase().includes("invalid login credentials")
+          ? "Email or password is incorrect. If this account was created with OTP, use Forgot password to set a password first."
+          : error.message);
+      } else {
+        setPassword("");
+      }
     } catch (error) {
       onMessage(error.message || "Could not sign in.");
     } finally {
@@ -66,14 +62,27 @@ export default function PasswordLogin({ supabase, onMessage, customerMode = fals
     setBusy(true);
     onMessage("");
     try {
-      const { error } = await supabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: { emailRedirectTo: redirectTo }
       });
-      if (error) onMessage(error.message);
-      else {
-        onMessage("Check your email for a confirmation link, then sign in.");
+      if (error) {
+        const message = error.message.toLowerCase();
+        onMessage(message.includes("already registered") || message.includes("already exists")
+          ? "This email already has an account. Sign in or use Forgot password to set a password."
+          : error.message);
+      } else if (data.user?.identities?.length === 0) {
+        onMessage("This email already has an account. Sign in or use Forgot password to set a password.");
+        setMode("signin");
+        setPassword("");
+        setConfirmPassword("");
+      } else if (data.session) {
+        onMessage("Account created. Signing you in…");
+        setPassword("");
+        setConfirmPassword("");
+      } else {
+        onMessage("Email confirmation is enabled in Supabase. Confirm your email, then sign in. Turn off Confirm email in Supabase Auth settings to skip confirmation.");
         setMode("signin");
         setPassword("");
         setConfirmPassword("");
@@ -118,13 +127,14 @@ export default function PasswordLogin({ supabase, onMessage, customerMode = fals
     return (
       <div className="portal-form customerPasswordForm">
         <input
-          type="text"
-          autoComplete={mode === "signup" ? "email" : "username"}
+          type="email"
+          autoComplete="email"
+          required
           value={identifier}
           onChange={(event) => setIdentifier(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={mode === "signup" ? "Email address" : "Email or mobile number"}
-          aria-label={mode === "signup" ? "Email address" : "Email or mobile number"}
+          placeholder="Email address"
+          aria-label="Email address"
         />
         <div className="customerPasswordField">
           <input
@@ -194,13 +204,14 @@ export default function PasswordLogin({ supabase, onMessage, customerMode = fals
   return (
     <div className="portal-form">
       <input
-        type="text"
-        autoComplete="username"
+        type="email"
+        autoComplete="email"
+        required
         value={identifier}
         onChange={(event) => setIdentifier(event.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Email or mobile number"
-        aria-label="Email or mobile number"
+        placeholder="Email address"
+        aria-label="Email address"
       />
       <input
         type="password"

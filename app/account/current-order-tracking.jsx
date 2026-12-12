@@ -55,6 +55,7 @@ export default function CurrentOrderTracking({
   pushEnabled,
   pushBusy,
   onEnableNotifications,
+  onOrderCancelled,
   message,
   notice
 }) {
@@ -62,20 +63,24 @@ export default function CurrentOrderTracking({
   const [roadDistance, setRoadDistance] = useState(null);
   const [roadSeconds, setRoadSeconds] = useState(null);
   const [clock, setClock] = useState(() => Date.now());
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelMessage, setCancelMessage] = useState("");
   const loading = !authReady || (session && !ordersReady);
   const canTrack = order && session && !["pending_payment", "rejected", "cancelled"].includes(order.status);
   const status = liveTracking?.status || order?.workflow_status || order?.status || "placed";
   const stage = stageForStatus(status);
   const discount = Number(order?.discount_inr || 0);
   const itemsSubtotal = Number(order?.gross_subtotal_inr ?? (Number(order?.subtotal_inr || 0) + discount));
-  const createdAt = order?.created_at ? Date.parse(order.created_at) : clock;
-  const elapsedMinutes = Math.floor(Math.max(0, clock - (Number.isFinite(createdAt) ? createdAt : clock)) / 60_000);
   const riderOnRoute = status === "out_for_delivery" && Boolean(liveTracking?.rider);
+  const readyAt = Date.parse(liveTracking?.estimatedReadyAt || order?.estimated_ready_at || "");
+  const kitchenEta = Number.isFinite(readyAt)
+    ? `${Math.min(17, Math.max(1, Math.ceil((readyAt - clock) / 60_000)))} min`
+    : status === "placed" ? "Waiting for kitchen" : "Preparing";
   const eta = status === "delivered"
     ? "Delivered"
     : riderOnRoute
       ? roadSeconds === null ? "Calculating…" : `${Math.max(1, Math.ceil(roadSeconds / 60))} min`
-      : `${Math.max(1, 12 - elapsedMinutes)} min`;
+      : kitchenEta;
   const distance = roadDistance === null
     ? riderOnRoute ? "Rider is on the way" : "Delivery updates live"
     : `${(roadDistance / 1000).toFixed(1)} km away`;
@@ -89,6 +94,31 @@ export default function CurrentOrderTracking({
     setRoadDistance(null);
     setRoadSeconds(null);
   }, [order?.id]);
+
+  async function cancelOrder() {
+    if (!order?.id || !session?.access_token || cancelBusy ||
+        !window.confirm("Cancel this order before the kitchen accepts it?")) return;
+    setCancelBusy(true);
+    setCancelMessage("");
+    try {
+      const response = await fetch("/api/orders", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({ action: "cancel", orderId: order.id })
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not cancel this order.");
+      onOrderCancelled?.(order.id);
+      setCancelMessage("Your order was cancelled.");
+    } catch (error) {
+      setCancelMessage(error.message || "Could not cancel this order.");
+    } finally {
+      setCancelBusy(false);
+    }
+  }
 
   return (
     <main className={`portal customerTheme customerTrackingPage ${styles.page}`}>
@@ -159,6 +189,12 @@ export default function CurrentOrderTracking({
               {order.status === "rejected" && order.rejection_reason && (
                 <p className="portal-error">Order rejected: {order.rejection_reason}</p>
               )}
+              {status === "placed" && (
+                <button type="button" className="portal-cancel-order" disabled={cancelBusy} onClick={cancelOrder}>
+                  {cancelBusy ? "Cancelling…" : "Cancel order"}
+                </button>
+              )}
+              {cancelMessage && <p role="status" className="portal-muted">{cancelMessage}</p>}
 
               {canTrack && (
                 <ol className={styles.steps} aria-label="Order progress">
@@ -210,12 +246,6 @@ export default function CurrentOrderTracking({
                     <strong>−{currency(discount)}</strong>
                   </div>
                 )}
-                <div>
-                  <span>Delivery fee</span>
-                  <strong className={Number(order.delivery_fee_inr) === 0 ? styles.free : ""}>
-                    {Number(order.delivery_fee_inr) === 0 ? "Free" : currency(order.delivery_fee_inr)}
-                  </strong>
-                </div>
                 <div className={styles.total}>
                   <span>Total · {order.payment_method === "razorpay" ? "UPI" : "Cash on delivery"}</span>
                   <strong>{currency(order.total_inr)}</strong>
@@ -224,7 +254,7 @@ export default function CurrentOrderTracking({
 
               <OrderChat orderId={order.id} accessToken={session.access_token} />
               {order.status === "delivered" && (
-                <OrderReview orderId={order.id} accessToken={session.access_token} />
+                <OrderReview orderId={order.id} accessToken={session.access_token} items={order.items} />
               )}
             </>
           ) : (
