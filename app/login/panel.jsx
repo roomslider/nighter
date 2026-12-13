@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
 import { landingPathForSession } from "../../lib/role-routing.js";
@@ -19,6 +19,13 @@ export default function LoginPanel() {
   const [supabase, setSupabase] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [message, setMessage] = useState("");
+  const redirectStarted = useRef(false);
+
+  function redirectSession(session, fallback = getReturnPath()) {
+    if (!session || redirectStarted.current) return;
+    redirectStarted.current = true;
+    router.replace(landingPathForSession(session, fallback));
+  }
 
   useEffect(() => {
     const next = getReturnPath();
@@ -33,11 +40,11 @@ export default function LoginPanel() {
     const client = createBrowserClient(url, key);
     setSupabase(client);
     const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
-      if (session) router.replace(landingPathForSession(session, next));
+      redirectSession(session, next);
     });
     client.auth.getSession().then(({ data, error }) => {
       if (error) setMessage("Could not check your sign-in session.");
-      else if (data.session) router.replace(landingPathForSession(data.session, next));
+      else redirectSession(data.session, next);
     }).catch(() => setMessage("Could not check your sign-in session."))
       .finally(() => setAuthReady(true));
     return () => authListener.subscription.unsubscribe();
@@ -56,7 +63,7 @@ export default function LoginPanel() {
           <PhoneOtpLogin
             supabase={supabase}
             onMessage={setMessage}
-            onComplete={(session) => router.replace(landingPathForSession(session, getReturnPath()))}
+            onComplete={(session) => redirectSession(session)}
           />
         )}
         {message && <p role="status" className="portal-muted">{message}</p>}
