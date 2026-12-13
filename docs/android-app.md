@@ -1,6 +1,6 @@
 # Nighters Android app
 
-The Android app is one Capacitor app for customers, kitchen staff, riders, and admins. It opens the live Nighters home screen; the app requires sign-in before showing the menu or other pages, then routes each account to the area permitted by its Supabase app role. Customers use phone OTP, while staff and admins use their assigned email and password. The launcher icon is generated from the real Nighters logo in `public/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg`.
+The Android app is one Capacitor app for customers, kitchen staff, riders, and admins. It opens the live Nighters sign-in screen; after sign-in it shows the menu or routes each account to the area permitted by its Supabase app role. Customers use phone OTP, while staff and admins use their assigned email and password. The launcher icon is generated from the real Nighters logo in `public/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg`.
 
 ## Notifications and Firebase
 

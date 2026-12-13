@@ -1,7 +1,7 @@
 {
-  "versionCode": 4,
-  "versionName": "1.3",
+  "versionCode": 5,
+  "versionName": "1.4",
   "minimumUpdaterBuild": 3,
-  "apkUrl": "/android/releases/nighters-1.3.apk",
-  "sha256": "304afd16d11bd2afd1e6dda923d0ff15e9847a201b909e2b3a3c882d4755dbd8"
+  "apkUrl": "/android/releases/nighters-1.4.apk",
+  "sha256": "237f01c59327d0c3fb8750e3ebdfbf9247600ea6999d147ab1c109007035f92f"
 }
