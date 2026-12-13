@@ -98,16 +98,21 @@ export default function DeliveryTracker({
   const statusLabel = getOrderUpdateCopy(tracking.status || "placed").label;
 
   if (tracking.status !== "out_for_delivery") {
+    const showEstimatedMap = !["delivered", "cancelled", "rejected"].includes(tracking.status) &&
+      tracking.destination && tracking.kitchen;
+    const showStatus = !immersive || !showEstimatedMap;
     return (
-      <section className={`${styles.tracker} ${compact ? styles.compact : ""} ${immersive ? styles.immersive : ""} ${styles.statusOnly}`} aria-label="Order status">
-        <div className={`${styles.status} ${immersive ? styles.immersiveStatus : ""}`}>
-          <p role="status">{message}</p>
-          <p><strong>Status: {statusLabel}</strong></p>
-          {["accepted", "preparing"].includes(tracking.status) && (
-            <p>Kitchen estimate · {estimate}</p>
-          )}
-        </div>
-        {!["delivered", "cancelled", "rejected"].includes(tracking.status) && tracking.destination && tracking.kitchen && (
+      <section className={`${styles.tracker} ${compact ? styles.compact : ""} ${immersive ? styles.immersive : ""} ${showStatus ? styles.statusOnly : ""}`} aria-label="Order status">
+        {showStatus && (
+          <div className={`${styles.status} ${immersive ? styles.immersiveStatus : ""}`}>
+            <p role="status">{message}</p>
+            <p><strong>Status: {statusLabel}</strong></p>
+            {["accepted", "preparing"].includes(tracking.status) && (
+              <p>Kitchen estimate · {estimate}</p>
+            )}
+          </div>
+        )}
+        {showEstimatedMap && (
           <div className={styles.mapFrame} id={`delivery-map-${orderId}`}>
             <DeliveryMap
               mode="track"
