@@ -796,14 +796,17 @@ export default function CheckoutPanel({ onOrderPlaced }) {
                   </button>
                 </div>
 
-                {locationChoice === "somewhere_else" ? (
-                  <>
-                    <div className={styles.locationMap}>
-                      <MapPicker center={mapCenter} onCenterChange={updateMapCenter} />
-                    </div>
-                    <span className={styles.cardLabel}>Tap the map or move the pin to your delivery spot.</span>
-                  </>
-                ) : (
+                <div className={styles.locationMap}>
+                  <MapPicker center={mapCenter} onCenterChange={updateMapCenter} />
+                </div>
+                <span className={styles.cardLabel}>
+                  {locationChoice === "somewhere_else"
+                    ? "Tap the map or move the pin to your delivery spot."
+                    : locationSelected
+                      ? "Your selected location is shown on the map. Move the pin to adjust it."
+                      : "Use Current location or move the pin to choose your delivery spot."}
+                </span>
+                {locationChoice === "current_location" && (
                   <div className={styles.currentLocationStatus} aria-live="polite">
                     {locationBusy ? (
                       <p>Finding your current location…</p>
