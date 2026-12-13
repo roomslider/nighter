@@ -656,15 +656,6 @@ export default function CheckoutPanel({ onOrderPlaced }) {
           </button>
           <h1>Set delivery location</h1>
         </header>
-        <button
-          type="button"
-          className={styles.currentLocation}
-          onClick={useCurrentLocation}
-          disabled={locationBusy}
-        >
-          <span aria-hidden="true">◎</span>
-          {locationBusy ? "Finding location…" : "Use my current location"}
-        </button>
       </div>
 
       <section className={styles.locationCard} aria-live="polite">
@@ -760,6 +751,15 @@ export default function CheckoutPanel({ onOrderPlaced }) {
           onClick={confirmLocation}
         >
           Confirm address &amp; continue
+        </button>
+        <button
+          type="button"
+          className={styles.currentLocation}
+          onClick={useCurrentLocation}
+          disabled={locationBusy}
+        >
+          <span aria-hidden="true">◎</span>
+          {locationBusy ? "Finding location…" : "Use my current location"}
         </button>
       </section>
 

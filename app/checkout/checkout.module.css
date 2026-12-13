@@ -115,12 +115,10 @@
 }
 
 .currentLocation {
-  position: absolute;
-  right: 16px;
-  bottom: 14px;
-  z-index: 3;
+  position: static;
   display: flex;
   min-height: 42px;
+  justify-self: end;
   align-items: center;
   gap: 8px;
   padding: 9px 14px;
