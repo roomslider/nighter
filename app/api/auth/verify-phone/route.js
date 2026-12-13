@@ -41,14 +41,15 @@ export async function POST(request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !anonKey || !serviceRoleKey) {
+  const otpHashSecret = process.env.PHONE_OTP_HMAC_SECRET;
+  if (!url || !anonKey || !serviceRoleKey || !otpHashSecret) {
     console.error("Phone OTP verification is missing Supabase server configuration.");
     return jsonError("Phone sign-in is not configured.", 500);
   }
 
   try {
     const admin = getSupabaseAdmin();
-    const otpHash = await hashOtp(otp, serviceRoleKey);
+    const otpHash = await hashOtp(otp, otpHashSecret);
     const { data: verification, error: verificationError } = await admin.rpc(
       "verify_customer_login_otp",
       { p_phone: phone, p_otp_hash: otpHash }

@@ -169,13 +169,17 @@ Deno.serve(async (request: Request): Promise<Response> => {
   const password = Deno.env.get("SMS_GATE_PASSWORD");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  if (!username || !password || !serviceRoleKey || !supabaseUrl) {
+  const otpHashSecret = Deno.env.get("PHONE_OTP_HMAC_SECRET");
+  if (
+    !username || !password || !serviceRoleKey || !supabaseUrl ||
+    !otpHashSecret
+  ) {
     console.error("Send SMS hook is missing required server configuration.");
     return errorResponse(500, "SMS delivery is not configured.");
   }
 
   try {
-    const otpHash = await hashOtp(otp, serviceRoleKey);
+    const otpHash = await hashOtp(otp, otpHashSecret);
     const stored = await storeOtp(mobile, otpHash, serviceRoleKey, supabaseUrl);
     if (!stored) {
       console.error("Could not store the OTP challenge.");
