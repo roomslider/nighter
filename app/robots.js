@@ -11,7 +11,6 @@ export default function robots() {
         "/cart",
         "/current-order",
         "/kitchen",
-        "/login",
         "/profile",
         "/rider",
         "/api"
