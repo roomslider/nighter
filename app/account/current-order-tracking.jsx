@@ -55,6 +55,7 @@ export default function CurrentOrderTracking({
   ordersReady,
   pushEnabled,
   pushBusy,
+  pushMessage,
   onEnableNotifications,
   onOrderCancelled,
   message,
@@ -187,6 +188,7 @@ export default function CurrentOrderTracking({
                 enabled={pushEnabled}
                 busy={pushBusy}
                 onEnable={onEnableNotifications}
+                message={pushMessage}
               />
               {order.status === "rejected" && order.rejection_reason && (
                 <p className="portal-error">Order rejected: {order.rejection_reason}</p>

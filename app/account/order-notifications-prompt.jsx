@@ -1,6 +1,6 @@
 import styles from "./order-notifications-prompt.module.css";
 
-export default function OrderNotificationsPrompt({ enabled, busy, onEnable }) {
+export default function OrderNotificationsPrompt({ enabled, busy, onEnable, message = "" }) {
   return (
     <section
       className={`${styles.prompt} ${enabled ? styles.enabled : ""}`}
@@ -27,6 +27,7 @@ export default function OrderNotificationsPrompt({ enabled, busy, onEnable }) {
           {busy ? "Enabling…" : "Enable alerts"}
         </button>
       )}
+      {message && <p className={styles.feedback} role="status">{message}</p>}
     </section>
   );
 }

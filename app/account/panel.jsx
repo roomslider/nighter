@@ -29,6 +29,19 @@ function pushKeyFromBase64(value) {
   return Uint8Array.from(bytes, (character) => character.charCodeAt(0));
 }
 
+function getPushSetupMessage() {
+  if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+    return "This browser does not support web push notifications. Try a supported browser on HTTPS.";
+  }
+  if (Notification.permission === "denied") {
+    return "Notifications are blocked for this site. Allow them in your browser’s site settings, then try again.";
+  }
+  if (!process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) {
+    return "Order push notifications are not configured on this website yet.";
+  }
+  return "";
+}
+
 export default function AccountPanel({
   view = "history",
   initialOrderId = "",
@@ -47,6 +60,7 @@ export default function AccountPanel({
     : null);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushMessage, setPushMessage] = useState("");
   const itemsById = useMemo(
     () => new Map(menu.flatMap((category) => category.items).map((item) => [String(item.id), item])),
     [menu]
@@ -123,6 +137,7 @@ export default function AccountPanel({
   useEffect(() => {
     if (!session?.access_token) {
       setPushEnabled(false);
+      setPushMessage("");
       return;
     }
     let active = true;
@@ -132,9 +147,12 @@ export default function AccountPanel({
     }).then(async (response) => {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Could not check order notifications.");
-      if (active) setPushEnabled(body.enabled);
+      if (active) {
+        setPushEnabled(body.enabled);
+        setPushMessage(body.enabled ? "" : getPushSetupMessage());
+      }
     }).catch((error) => {
-      if (active) setMessage(error.message);
+      if (active) setPushMessage(error.message || "Could not check order notifications.");
     });
     return () => { active = false; };
   }, [session?.access_token]);
@@ -192,19 +210,27 @@ export default function AccountPanel({
   }
 
   async function enableOrderNotifications() {
-    if (!session?.access_token) return;
+    if (!session?.access_token) {
+      setPushMessage("Sign in again to enable order notifications.");
+      return;
+    }
     setPushBusy(true);
-    setMessage("");
+    setPushMessage("");
     try {
       if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
         throw new Error("This browser does not support order push notifications.");
       }
       const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
       if (!publicKey) throw new Error("Order push notifications are not configured on this app.");
+      if (Notification.permission === "denied") {
+        throw new Error("Notifications are blocked for this site. Allow them in your browser’s site settings, then try again.");
+      }
       const permission = Notification.permission === "default"
         ? await Notification.requestPermission()
         : Notification.permission;
-      if (permission !== "granted") throw new Error("Allow notifications in browser settings to receive order updates.");
+      if (permission !== "granted") {
+        throw new Error("Allow notifications in the browser prompt to receive order updates.");
+      }
 
       await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
       const registration = await navigator.serviceWorker.ready;
@@ -227,9 +253,9 @@ export default function AccountPanel({
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Could not enable order notifications.");
       setPushEnabled(true);
-      setMessage("Order notifications enabled on this device.");
+      setPushMessage("");
     } catch (error) {
-      setMessage(error.message || "Could not enable order notifications.");
+      setPushMessage(error.message || "Could not enable order notifications.");
     } finally {
       setPushBusy(false);
     }
@@ -244,6 +270,7 @@ export default function AccountPanel({
         ordersReady={ordersReady}
         pushEnabled={pushEnabled}
         pushBusy={pushBusy}
+        pushMessage={pushMessage}
         onEnableNotifications={enableOrderNotifications}
         onOrderCancelled={(orderId) => setOrders((current) => current.map((item) =>
           item.id === orderId ? { ...item, status: "cancelled", workflow_status: "cancelled" } : item
@@ -274,6 +301,7 @@ export default function AccountPanel({
             enabled={pushEnabled}
             busy={pushBusy}
             onEnable={enableOrderNotifications}
+            message={pushMessage}
           />
           {confirmedOrder && (
             <section className="portal-card" role="status">
