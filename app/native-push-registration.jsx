@@ -91,7 +91,10 @@ export default function NativePushRegistration() {
       } catch (error) {
         if (!active) return;
         console.error("Could not enable native notifications.", error);
-        setMessage(error.message || "Could not enable notifications.");
+        const pluginMissing = /PushNotifications plugin is not implemented/i.test(error.message || "");
+        setMessage(pluginMissing
+          ? "This app version needs an update before native notifications can work."
+          : error.message || "Could not enable notifications.");
       }
     }
     void register();

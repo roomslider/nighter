@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createBrowserClient } from "@supabase/ssr";
+import { Capacitor } from "@capacitor/core";
 import { useRouter } from "next/navigation";
 import { useCart, useMenu } from "../app-providers";
 import DeliveryTracker from "./delivery-tracker";
@@ -61,10 +62,15 @@ export default function AccountPanel({
   const [pushBusy, setPushBusy] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushMessage, setPushMessage] = useState("");
+  const [isNativeApp, setIsNativeApp] = useState(null);
   const itemsById = useMemo(
     () => new Map(menu.flatMap((category) => category.items).map((item) => [String(item.id), item])),
     [menu]
   );
+
+  useEffect(() => {
+    setIsNativeApp(Capacitor.isNativePlatform());
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -135,7 +141,8 @@ export default function AccountPanel({
   }, [session]);
 
   useEffect(() => {
-    if (!session?.access_token) {
+    if (isNativeApp === null) return;
+    if (isNativeApp || !session?.access_token) {
       setPushEnabled(false);
       setPushMessage("");
       return;
@@ -155,7 +162,7 @@ export default function AccountPanel({
       if (active) setPushMessage(error.message || "Could not check order notifications.");
     });
     return () => { active = false; };
-  }, [session?.access_token]);
+  }, [session?.access_token, isNativeApp]);
 
   const visibleOrders = orders.filter((order) => (view === "current"
     ? ACTIVE_STATUSES
@@ -210,6 +217,10 @@ export default function AccountPanel({
   }
 
   async function enableOrderNotifications() {
+    if (isNativeApp) {
+      setPushMessage("Native notifications are managed by the Nighters app.");
+      return;
+    }
     if (!session?.access_token) {
       setPushMessage("Sign in again to enable order notifications.");
       return;
@@ -271,6 +282,7 @@ export default function AccountPanel({
         pushEnabled={pushEnabled}
         pushBusy={pushBusy}
         pushMessage={pushMessage}
+        showWebPushPrompt={isNativeApp === false}
         onEnableNotifications={enableOrderNotifications}
         onOrderCancelled={(orderId) => setOrders((current) => current.map((item) =>
           item.id === orderId ? { ...item, status: "cancelled", workflow_status: "cancelled" } : item
@@ -297,12 +309,14 @@ export default function AccountPanel({
         </section>
       ) : (
         <>
-          <OrderNotificationsPrompt
-            enabled={pushEnabled}
-            busy={pushBusy}
-            onEnable={enableOrderNotifications}
-            message={pushMessage}
-          />
+          {isNativeApp === false && (
+            <OrderNotificationsPrompt
+              enabled={pushEnabled}
+              busy={pushBusy}
+              onEnable={enableOrderNotifications}
+              message={pushMessage}
+            />
+          )}
           {confirmedOrder && (
             <section className="portal-card" role="status">
               <h2>Order received!</h2>
