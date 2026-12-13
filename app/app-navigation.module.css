@@ -12,9 +12,8 @@
   border: 1px solid var(--customer-border);
   border-bottom: 0;
   border-radius: 18px 18px 0 0;
-  background: color-mix(in srgb, var(--customer-surface) 94%, transparent);
+  background: var(--customer-surface);
   box-shadow: var(--customer-shadow);
-  backdrop-filter: blur(18px);
 }
 
 .navigationItem {
