@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
 import { landingPathForSession, safeLoginReturnPath } from "../../lib/role-routing.js";
@@ -16,11 +16,9 @@ export default function LoginPanel() {
   const [supabase, setSupabase] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [message, setMessage] = useState("");
-  const redirectStarted = useRef(false);
 
   function redirectSession(session, fallback = getReturnPath()) {
-    if (!session || redirectStarted.current) return;
-    redirectStarted.current = true;
+    if (!session) return;
     router.replace(landingPathForSession(session, fallback));
   }
 
