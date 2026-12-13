@@ -4,9 +4,11 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import Script from "next/script";
 import { createBrowserClient } from "@supabase/ssr";
+import { Capacitor } from "@capacitor/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart, useMenu } from "../app-providers";
+import { NativeStaff } from "../../lib/native-staff-plugin.js";
 import OrderSummary from "./order-summary";
 import { MINIMUM_ORDER_TOTAL_INR } from "../../lib/order-pricing.js";
 import { DELIVERY_HUB, isDeliveryAvailable } from "../../lib/delivery-config.js";
@@ -310,7 +312,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     setToast("");
   }
 
-  function useCurrentLocation() {
+  async function useCurrentLocation() {
     setLocationChoice("current_location");
     const requestId = ++locationRequestId.current;
     setLocationLoading(false);
@@ -326,6 +328,17 @@ export default function CheckoutPanel({ onOrderPlaced }) {
       return;
     }
     setLocationBusy(true);
+    if (Capacitor.isNativePlatform()) {
+      try {
+        await NativeStaff.requestLocationPermission();
+      } catch {
+        if (requestId === locationRequestId.current) {
+          setLocationBusy(false);
+          setToast("Allow location access in Android settings to use your current location.");
+        }
+        return;
+      }
+    }
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
         if (requestId !== locationRequestId.current) return;

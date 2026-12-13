@@ -3,15 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
-import { landingPathForSession } from "../../lib/role-routing.js";
+import { landingPathForSession, safeLoginReturnPath } from "../../lib/role-routing.js";
 import PhoneOtpLogin from "../auth/phone-otp-login";
 
 function getReturnPath() {
   const requested = new URLSearchParams(window.location.search).get("next");
-  if (requested === "/cart?checkout=1") return requested;
-  return ["/", "/cart", "/checkout", "/account", "/current-order", "/profile"].includes(requested)
-    ? requested
-    : "/account";
+  return safeLoginReturnPath(requested, window.location.origin);
 }
 
 export default function LoginPanel() {

@@ -144,6 +144,10 @@ export default function AdminPanel() {
   const [editingCoupon, setEditingCoupon] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [notificationTitle, setNotificationTitle] = useState("");
+  const [notificationBody, setNotificationBody] = useState("");
+  const [notificationAudience, setNotificationAudience] = useState("customers");
+  const [sendingNotification, setSendingNotification] = useState(false);
 
   useEffect(() => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -705,6 +709,30 @@ export default function AdminPanel() {
     }
   }
 
+  async function sendAppNotification(event) {
+    event.preventDefault();
+    setSendingNotification(true);
+    try {
+      const result = await api("/api/admin/notifications", {
+        method: "POST",
+        body: JSON.stringify({
+          title: notificationTitle,
+          body: notificationBody,
+          audience: notificationAudience
+        })
+      });
+      setMessage(result.message);
+      if (result.sent) {
+        setNotificationTitle("");
+        setNotificationBody("");
+      }
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setSendingNotification(false);
+    }
+  }
+
   async function signOut() {
     const { error } = await supabase.auth.signOut();
     if (error) setMessage(error.message);
@@ -833,10 +861,48 @@ export default function AdminPanel() {
             <p className="portal-muted">Enable Web Push for kitchen orders without an acknowledgement, or rider offers that remain unanswered after two minutes.</p>
             <button onClick={enableAdminAlerts}>Enable admin alerts</button>
           </section>
+          <section className="portal-card" id="admin-notifications">
+            <h2>Send app notification</h2>
+            <p className="portal-muted">Send a push notification to registered Nighters Android app devices.</p>
+            <form className="portal-form" onSubmit={sendAppNotification}>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={80}
+                value={notificationTitle}
+                onChange={(event) => setNotificationTitle(event.target.value)}
+                placeholder="Notification title"
+                aria-label="Notification title"
+              />
+              <textarea
+                required
+                minLength={2}
+                maxLength={240}
+                value={notificationBody}
+                onChange={(event) => setNotificationBody(event.target.value)}
+                placeholder="Write a short message"
+                aria-label="Notification message"
+              />
+              <select
+                value={notificationAudience}
+                onChange={(event) => setNotificationAudience(event.target.value)}
+                aria-label="Notification audience"
+              >
+                <option value="customers">Customers</option>
+                <option value="staff">Kitchen and riders</option>
+                <option value="everyone">Everyone</option>
+              </select>
+              <button type="submit" disabled={sendingNotification}>
+                {sendingNotification ? "Sending…" : "Send notification"}
+              </button>
+            </form>
+          </section>
           <nav className="admin-nav" aria-label="Admin sections">
             <a href="#admin-dashboard">Dashboard</a>
             <a href="#admin-orders">Orders</a>
             <a href="#admin-menu">Menu</a>
+            <a href="#admin-notifications">Notifications</a>
             <a href="#admin-restaurants">Restaurants</a>
             <a href="#admin-hisaab">Hisaab</a>
             <a href="#admin-staff">Staff</a>

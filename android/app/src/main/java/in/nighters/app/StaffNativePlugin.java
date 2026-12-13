@@ -136,7 +136,7 @@ public class StaffNativePlugin extends Plugin {
             hasRuntimePermission(Manifest.permission.ACCESS_COARSE_LOCATION)) {
             call.resolve();
         } else {
-            call.reject("Allow device location to continue rider setup.");
+            call.reject("Allow device location to continue.");
         }
     }
 

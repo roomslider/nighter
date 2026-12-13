@@ -19,6 +19,10 @@ public class NightersMessagingService extends MessagingService {
         super.onMessageReceived(message);
         Map<String, String> data = message.getData();
         if (data.isEmpty()) return;
+        if ("admin_broadcast".equals(data.get("type"))) {
+            showBroadcastNotification(data);
+            return;
+        }
         if ("customer".equals(data.get("role")) || "admin".equals(data.get("role"))) {
             showAppNotification(data);
             return;
@@ -48,6 +52,69 @@ public class NightersMessagingService extends MessagingService {
                 data.get("orderId"),
                 parseExpiry(data.get("expiresAt"))
             );
+        }
+    }
+
+    private void showBroadcastNotification(Map<String, String> data) {
+        String role = data.getOrDefault("role", "customer");
+        String title = data.getOrDefault("title", "Nighters update");
+        String body = data.getOrDefault("body", "Open the app for details.");
+        String host;
+        String path;
+        if ("admin".equals(role)) {
+            host = "admin";
+            path = "/admin";
+        } else if ("rider".equals(role)) {
+            host = "staff";
+            path = "/rider";
+        } else if ("kitchen".equals(role)) {
+            host = "staff";
+            path = "/kitchen";
+        } else {
+            host = "customer";
+            path = "/";
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null && manager.getNotificationChannel("app_updates") == null) {
+                NotificationChannel channel = new NotificationChannel(
+                    "app_updates",
+                    "Nighters updates",
+                    NotificationManager.IMPORTANCE_HIGH
+                );
+                channel.setDescription("Important updates for your Nighters account.");
+                manager.createNotificationChannel(channel);
+            }
+        }
+        Uri destination = "staff".equals(host)
+            ? Uri.parse("nighters://staff?role=" + Uri.encode(role))
+            : Uri.parse("nighters://" + host + "?path=" + Uri.encode(path));
+        Intent launch = new Intent(this, MainActivity.class)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(destination)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent open = PendingIntent.getActivity(
+            this,
+            Math.abs(data.getOrDefault("tag", title).hashCode()),
+            launch,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        NotificationCompat.Builder notification = new NotificationCompat.Builder(this, "app_updates")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .setPriority(NotificationCompat.PRIORITY_HIGH);
+        try {
+            NotificationManagerCompat.from(this).notify(
+                7100 + Math.abs(data.getOrDefault("tag", title).hashCode() % 100_000),
+                notification.build()
+            );
+        } catch (SecurityException error) {
+            android.util.Log.w("NightersPush", "Android suppressed an admin broadcast notification.", error);
         }
     }
 

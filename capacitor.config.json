@@ -3,7 +3,7 @@
   "appName": "Nighters",
   "webDir": "public",
   "server": {
-    "url": "https://nighters.in/staff-app",
+    "url": "https://nighters.in/",
     "cleartext": false,
     "allowNavigation": ["nighters.in", "www.nighters.in"]
   },

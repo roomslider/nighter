@@ -1,6 +1,6 @@
 # Nighters Android app
 
-The Android app is one Capacitor app for customers, kitchen staff, riders, and admins. It opens the live Nighters site at `https://nighters.in/staff-app`; sign-in routes each account to the area permitted by its Supabase app role. Customers use phone OTP, while staff and admins use their assigned email and password. The launcher icon is generated from the real Nighters logo in `public/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg`.
+The Android app is one Capacitor app for customers, kitchen staff, riders, and admins. It opens the live Nighters home screen; the app requires sign-in before showing the menu or other pages, then routes each account to the area permitted by its Supabase app role. Customers use phone OTP, while staff and admins use their assigned email and password. The launcher icon is generated from the real Nighters logo in `public/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg`.
 
 ## Notifications and Firebase
 
@@ -11,6 +11,8 @@ The Android app is one Capacitor app for customers, kitchen staff, riders, and a
 5. Customer order-status pushes are sent by FCM to the native app and by Web Push to opted-in browsers. Kitchen, rider, and admin operational alerts use FCM/Web Push as configured.
 
 Android prompts users for notification permission. Device settings, Do Not Disturb, and background restrictions can still delay or suppress notifications.
+
+Admins can send an app push from the Admin page to registered customer devices, staff devices, or both. The recipient must have signed into the Android app and allowed notifications; delivery requires the server-side Firebase service account.
 
 ## In-app APK updates
 
