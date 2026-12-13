@@ -24,6 +24,7 @@ export default function PhoneOtpLogin({
   const [code, setCode] = useState("");
   const [sentTo, setSentTo] = useState("");
   const [verifiedSession, setVerifiedSession] = useState(null);
+  const [otpVerified, setOtpVerified] = useState(false);
   const [busy, setBusy] = useState(false);
   const otpInputs = useRef([]);
   const verificationStarted = useRef(false);
@@ -106,7 +107,7 @@ export default function PhoneOtpLogin({
       setVerifiedSession(session);
       throw new Error(profileBody.error || "Your number could not be saved to your profile.");
     }
-    onMessage("Phone verified. Continuing…");
+    onMessage("");
     onComplete(session);
   }
 
@@ -122,6 +123,7 @@ export default function PhoneOtpLogin({
     setBusy(true);
     onMessage("");
     let refocusFirstInput = false;
+    let otpAccepted = false;
     try {
       const response = await fetch("/api/auth/verify-phone", {
         method: "POST",
@@ -133,12 +135,18 @@ export default function PhoneOtpLogin({
 
       const { data, error } = await supabase.auth.setSession(body.session);
       if (error || !data.session) throw error || new Error("Could not start your sign-in session.");
+      otpAccepted = true;
+      setOtpVerified(true);
+      setCode("");
+      onMessage("");
       setVerifiedSession(data.session);
       await finishLogin(data.session);
     } catch (error) {
       onMessage(error.message || "That code could not be verified.");
-      setCode("");
-      refocusFirstInput = true;
+      if (!otpAccepted) {
+        setCode("");
+        refocusFirstInput = true;
+      }
     } finally {
       verificationStarted.current = false;
       setBusy(false);
@@ -193,6 +201,8 @@ export default function PhoneOtpLogin({
         <button type="button" disabled={busy} onClick={retryProfileSave}>
           {busy ? "Saving profile…" : "Retry saving phone and continue"}
         </button>
+      ) : otpVerified ? (
+        <p className={styles.autoVerify} role="status">Phone verified. Continuing…</p>
       ) : (
         <form className={styles.verificationForm} onSubmit={verifyCode}>
           <svg className={styles.svg} viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -235,6 +245,7 @@ export default function PhoneOtpLogin({
                 setSentTo("");
                 setCode("");
                 setVerifiedSession(null);
+                setOtpVerified(false);
                 onMessage("");
               }}
             >
