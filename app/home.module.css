@@ -582,6 +582,7 @@
   aspect-ratio: 1.2;
   place-items: center;
   overflow: hidden;
+  perspective: 900px;
   border: 0;
   border-radius: 0;
   background: var(--customer-raised);
@@ -589,6 +590,76 @@
 .foodArt::before { display: none; }
 .foodImage { width: 100%; height: 100%; object-fit: cover; }
 .foodEmoji { font-size: clamp(42px, 11vw, 74px); }
+/* From Uiverse.io by ElSombrero2 - https://uiverse.io/ElSombrero2/tricky-robin-67
+ * MIT License, Copyright (c) ElSombrero2 (Rakotondrasoa Nirilala)
+ */
+.foodFlip {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transition: transform 300ms;
+}
+.foodFlipFront, .foodFlipBack {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.foodFlipFront { display: grid; place-items: center; }
+.foodFlipBack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  transform: rotateY(180deg);
+  background: #151515;
+  color: #fff;
+  isolation: isolate;
+}
+.foodFlipBack::before {
+  position: absolute;
+  z-index: -1;
+  width: 160px;
+  height: 160%;
+  content: "";
+  background: linear-gradient(90deg, transparent, #ff9966, #ff9966, #ff9966, #ff9966, transparent);
+  animation: food-card-rotation 5000ms linear infinite;
+}
+.foodFlipBack::after {
+  position: absolute;
+  z-index: -1;
+  inset: 3px;
+  border-radius: inherit;
+  content: "";
+  background: #151515;
+}
+.foodFlipBack svg {
+  position: relative;
+  z-index: 1;
+  width: 38px;
+  height: 38px;
+}
+.foodFlipBack strong {
+  position: relative;
+  z-index: 1;
+  font-size: 12px;
+  font-weight: 750;
+}
+@keyframes food-card-rotation {
+  from { transform: rotateZ(0deg); }
+  to { transform: rotateZ(360deg); }
+}
+.foodArt:focus-visible .foodFlip { transform: rotateY(180deg); }
+@media (hover: hover) {
+  .foodArt:hover .foodFlip { transform: rotateY(180deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .foodFlip { transition: none; }
+  .foodFlipBack::before { animation: none; }
+}
 .foodCategory {
   position: absolute;
   bottom: 8px;

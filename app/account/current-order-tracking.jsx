@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import DeliveryTracker, { DeliveryRiderCard } from "./delivery-tracker";
 import OrderNotificationsPrompt from "./order-notifications-prompt";
 import OrderChat from "../chat/order-chat";
@@ -59,6 +60,7 @@ export default function CurrentOrderTracking({
   message,
   notice
 }) {
+  const router = useRouter();
   const [liveTracking, setLiveTracking] = useState(null);
   const [roadDistance, setRoadDistance] = useState(null);
   const [roadSeconds, setRoadSeconds] = useState(null);
@@ -209,6 +211,15 @@ export default function CurrentOrderTracking({
                 </ol>
               )}
 
+              {status === "delivered" && (
+                <OrderReview
+                  orderId={order.id}
+                  accessToken={session.access_token}
+                  items={order.items}
+                  onFinish={() => router.replace("/")}
+                />
+              )}
+
               {canTrack && liveTracking?.riderDetails && (
                 <DeliveryRiderCard riderDetails={liveTracking.riderDetails} />
               )}
@@ -253,9 +264,6 @@ export default function CurrentOrderTracking({
               </section>
 
               <OrderChat orderId={order.id} accessToken={session.access_token} />
-              {order.status === "delivered" && (
-                <OrderReview orderId={order.id} accessToken={session.access_token} items={order.items} />
-              )}
             </>
           ) : (
             <section className={styles.infoCard}>

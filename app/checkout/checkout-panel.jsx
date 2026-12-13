@@ -56,10 +56,12 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   const { cart, cartLoaded, setQuantity, toggleAddon, clearCart } = useCart();
   const areaWasEdited = useRef(false);
   const locationSelectedRef = useRef(false);
+  const locationRequestId = useRef(0);
   const requestKey = useRef({ key: "", fingerprint: "" });
   const supabase = useRef(null);
 
   const [step, setStep] = useState("confirm");
+  const [locationChoice, setLocationChoice] = useState("somewhere_else");
   const [mapCenter, setMapCenter] = useState(INITIAL_CENTER);
   const [deliveryHub, setDeliveryHub] = useState(DELIVERY_HUB);
   const [location, setLocation] = useState(null);
@@ -108,6 +110,11 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   const discount = couponIsCurrent ? appliedCoupon.discountInr : 0;
   const total = subtotal - discount;
   const serviceable = locationSelected && !locationBusy && isDeliveryAvailable(mapCenter, deliveryHub);
+  const canStartOrder = Boolean(
+    session?.access_token && cartLoaded && lines.length &&
+    !unavailable && total >= minimumTotalInr && policyAccepted &&
+    !busy && restaurantOpen
+  );
 
   useEffect(() => {
     let active = true;
@@ -264,6 +271,20 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     if (step === "confirm") window.scrollTo(0, 0);
   }, [step]);
 
+  useEffect(() => {
+    if (step !== "location") return undefined;
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape" && !busy) setStep("confirm");
+    };
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [busy, step]);
+
   const updateMapCenter = useCallback((center) => {
     areaWasEdited.current = false;
     locationSelectedRef.current = true;
@@ -273,7 +294,33 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     setMapCenter(center);
   }, []);
 
+  function chooseSomewhereElse() {
+    locationRequestId.current += 1;
+    setLocationBusy(false);
+    setLocationLoading(false);
+    setLocationChoice("somewhere_else");
+    setLocationSelected(false);
+    locationSelectedRef.current = false;
+    areaWasEdited.current = false;
+    setMapCenter(deliveryHub);
+    setLocation(null);
+    setLocationError("");
+    setAddressDraft((current) => ({ ...current, area: "" }));
+    setError("");
+    setToast("");
+  }
+
   function useCurrentLocation() {
+    setLocationChoice("current_location");
+    const requestId = ++locationRequestId.current;
+    setLocationLoading(false);
+    locationSelectedRef.current = false;
+    setLocationSelected(false);
+    setLocation(null);
+    setLocationError("");
+    areaWasEdited.current = false;
+    setAddressDraft((current) => ({ ...current, area: "" }));
+    setToast("");
     if (!navigator.geolocation) {
       setToast("Location is unavailable in this browser.");
       return;
@@ -281,10 +328,12 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     setLocationBusy(true);
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
+        if (requestId !== locationRequestId.current) return;
         setLocationBusy(false);
         updateMapCenter({ latitude: coords.latitude, longitude: coords.longitude });
       },
       (geoError) => {
+        if (requestId !== locationRequestId.current) return;
         setLocationBusy(false);
         setToast(geoError.code === 1
           ? "Location access was denied. Allow it in your browser settings."
@@ -296,19 +345,19 @@ export default function CheckoutPanel({ onOrderPlaced }) {
 
   function confirmLocation() {
     if (!locationSelected || !serviceable) {
-      setToast("Select a delivery location inside our service area.");
+      setError("Select a delivery location inside our service area.");
       return;
     }
     if (!addressDraft.house.trim() || !addressDraft.area.trim()) {
-      setToast("Add your house/apartment and area/locality before confirming.");
+      setError("Add your flat, house, PG, and colony/locality.");
       return;
     }
     if (addressDraft.name.trim().length < 2) {
-      setToast("Enter the receiver's name.");
+      setError("Enter the receiver's name.");
       return;
     }
     if (!/^[6-9]\d{9}$/.test(addressDraft.phone)) {
-      setToast("Enter a valid 10-digit Indian mobile number.");
+      setError("Enter a valid 10-digit Indian mobile number.");
       return;
     }
 
@@ -335,8 +384,25 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     }
 
     setSavedAddress(address);
-    setStep("confirm");
     setError("");
+    void placeOrder(address);
+  }
+
+  function openLocationPopup() {
+    locationRequestId.current += 1;
+    setLocationBusy(false);
+    setLocationLoading(false);
+    setError("");
+    setToast("");
+    setLocationChoice("somewhere_else");
+    locationSelectedRef.current = false;
+    setLocationSelected(false);
+    setMapCenter(deliveryHub);
+    setLocation(null);
+    setLocationError("");
+    areaWasEdited.current = false;
+    setAddressDraft((current) => ({ ...current, area: "" }));
+    setStep("location");
   }
 
   async function applyCoupon() {
@@ -406,14 +472,14 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     router.replace(`/current-order?${params.toString()}`);
   }
 
-  async function placeOrder() {
+  async function placeOrder(addressToUse = savedAddress) {
     setError("");
     if (!session?.access_token) {
       setToast("Verify your phone number to place your order.");
       return;
     }
-    if (!savedAddress || !serviceable || !cartLoaded || !lines.length) return;
-    if (!savedAddress.house.trim()) {
+    if (!addressToUse || !serviceable || !cartLoaded || !lines.length) return;
+    if (!addressToUse.house.trim()) {
       setError("Add your flat, house, or room number to the delivery address.");
       return;
     }
@@ -436,14 +502,14 @@ export default function CheckoutPanel({ onOrderPlaced }) {
 
     const payload = {
       customer: {
-        name: savedAddress.name,
-        phone: savedAddress.phone,
-        address: addressText(savedAddress),
+        name: addressToUse.name,
+        phone: addressToUse.phone,
+        address: addressText(addressToUse),
         notes: ""
       },
       deliveryLocation: {
-        latitude: savedAddress.lat,
-        longitude: savedAddress.lng
+        latitude: addressToUse.lat,
+        longitude: addressToUse.lng
       },
       paymentMethod: "cod",
       couponCode: couponIsCurrent ? appliedCoupon.code : "",
@@ -486,7 +552,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
           order_id: result.payment.orderId,
           name: "Nighters",
           description: `Order ${result.order.order_number}`,
-          prefill: { name: savedAddress.name, contact: savedAddress.phone },
+          prefill: { name: addressToUse.name, contact: addressToUse.phone },
           theme: { color: "#ff8a1f" },
           handler: async (paymentResponse) => {
             setBusy(true);
@@ -526,47 +592,18 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     }
   }
 
-  if (step === "confirm") {
-    const canPlaceOrder = Boolean(
-      session?.access_token && savedAddress && serviceable && cartLoaded &&
-      savedAddress.house.trim() && lines.length && !unavailable &&
-      total >= minimumTotalInr && policyAccepted && !busy
-      && restaurantOpen
-    );
-
-    return (
+  return (
       <main className={`${styles.confirmScreen} customerTheme`}>
         <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
         <header className={styles.confirmHeader}>
-          <button type="button" className={styles.backButton} onClick={() => setStep("location")} aria-label="Back to delivery location">
-            ‹
-          </button>
           <div>
             <span className={styles.kicker}>NIGHTERS · INDORE</span>
             <h1>Your order</h1>
           </div>
         </header>
 
-        <section className={styles.deliveryCard}>
-          <div className={styles.deliveryCardTitle}>
-            <span className={styles.addressTag}>Delivery address</span>
-            <button type="button" onClick={() => setStep("location")}>
-              {savedAddress ? "Change address" : "Choose address"}
-            </button>
-          </div>
-          <p>{savedAddress
-            ? addressText(savedAddress)
-            : "Select your delivery pin and enter the address details to continue."}</p>
-          {savedAddress && <small>{savedAddress.name} · {savedAddress.phone}</small>}
-        </section>
-        {savedAddress && !serviceable && (
-          <p className={styles.errorText} role="status">Delivery is not available at this address. Choose another pin.</p>
-        )}
         {!restaurantOpen && (
           <p className={styles.errorText} role="status">The restaurant is closed right now. Check back later.</p>
-        )}
-        {savedAddress && !savedAddress.house.trim() && (
-          <p className={styles.errorText} role="status">Add a flat, house, or room number to this address before placing your order.</p>
         )}
 
         {!cartLoaded ? <p className={styles.loadingText}>Loading your cart…</p> : !lines.length ? (
@@ -625,7 +662,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
         <div className={styles.stickyBar}>
           <span>Total <strong>{formatCurrency(total)}</strong></span>
           {session ? (
-            <button type="button" disabled={!canPlaceOrder} onClick={placeOrder}>
+            <button type="button" disabled={!canStartOrder} onClick={openLocationPopup}>
               {busy ? "Placing order…" : "Place order"}
             </button>
           ) : (
@@ -634,136 +671,176 @@ export default function CheckoutPanel({ onOrderPlaced }) {
             </button>
           )}
         </div>
-      </main>
-    );
-  }
+        {step === "location" && (
+          <div className={styles.locationOverlay}>
+            <section
+              className={styles.locationDialog}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delivery-location-title"
+            >
+              <header className={styles.locationDialogHeader}>
+                <div>
+                  <span className={styles.kicker}>DELIVERY LOCATION</span>
+                  <h2 id="delivery-location-title">Where should we deliver?</h2>
+                </div>
+                <button
+                  type="button"
+                  className={styles.backButton}
+                  onClick={() => setStep("confirm")}
+                  aria-label="Close location selection"
+                >
+                  ×
+                </button>
+              </header>
 
-  return (
-    <main className={`${styles.locationScreen} customerTheme`}>
-      <div className={styles.locationMap}>
-        <MapPicker
-          center={mapCenter}
-          onCenterChange={updateMapCenter}
-        />
-        <header className={styles.locationHeader}>
-          <button
-            type="button"
-            className={styles.backButton}
-            onClick={() => setStep("confirm")}
-            aria-label="Back to order summary"
-          >
-            ‹
-          </button>
-          <h1>Set delivery location</h1>
-        </header>
-      </div>
+              <div className={styles.locationDialogBody}>
+                <div className={styles.locationChoices} role="group" aria-label="Choose a delivery location">
+                  <button
+                    type="button"
+                    className={locationChoice === "current_location" ? styles.locationChoiceActive : ""}
+                    aria-pressed={locationChoice === "current_location"}
+                    onClick={useCurrentLocation}
+                    disabled={locationBusy}
+                  >
+                    <strong>{locationBusy ? "Finding location…" : "Current location"}</strong>
+                    <small>Use your phone’s location</small>
+                  </button>
+                  <button
+                    type="button"
+                    className={locationChoice === "somewhere_else" ? styles.locationChoiceActive : ""}
+                    aria-pressed={locationChoice === "somewhere_else"}
+                    onClick={chooseSomewhereElse}
+                  >
+                    <strong>Somewhere else</strong>
+                    <small>Choose a pin on the Indore map</small>
+                  </button>
+                </div>
 
-      <section className={styles.locationCard} aria-live="polite">
-        <div className={styles.orderContext}>
-          <span><strong>Your order</strong> · {itemCount} {itemCount === 1 ? "item" : "items"} · {formatCurrency(total)}</span>
-          <button type="button" onClick={() => setStep("confirm")}>Back to order</button>
-        </div>
-        <span className={styles.cardLabel}>Tap the map or drag the pin to your exact location</span>
-        {locationLoading ? (
-          <div className={styles.skeletonBlock} aria-label="Looking up the selected area">
-            <i /><i />
+                {locationChoice === "somewhere_else" ? (
+                  <>
+                    <div className={styles.locationMap}>
+                      <MapPicker center={mapCenter} onCenterChange={updateMapCenter} />
+                    </div>
+                    <span className={styles.cardLabel}>Tap the map or move the pin to your delivery spot.</span>
+                  </>
+                ) : (
+                  <div className={styles.currentLocationStatus} aria-live="polite">
+                    {locationBusy ? (
+                      <p>Finding your current location…</p>
+                    ) : locationSelected && location ? (
+                      <p>{location.fullAddress || location.shortAddress}</p>
+                    ) : (
+                      <p>Tap “Current location” to find your position.</p>
+                    )}
+                  </div>
+                )}
+
+                {locationLoading ? (
+                  <div className={styles.skeletonBlock} aria-label="Looking up the selected area">
+                    <i /><i />
+                  </div>
+                ) : locationError ? (
+                  <p className={styles.locationError} role="alert">
+                    Could not identify the area automatically. Enter it below to continue.
+                  </p>
+                ) : locationChoice === "somewhere_else" && locationSelected && location ? (
+                  <p className={styles.addressPreview}>{location.fullAddress || location.shortAddress}</p>
+                ) : null}
+                {locationSelected && (
+                  <p className={serviceable ? styles.serviceAvailable : styles.serviceUnavailable} role="status">
+                    {serviceable ? "Delivery available here" : "We don’t deliver here yet. Choose another location."}
+                  </p>
+                )}
+
+                {locationSelected && (
+                  <div className={styles.locationAddressFields}>
+                    <span className={styles.cityTag}>Indore</span>
+                    <label className={styles.floatingField}>
+                      <input
+                        id="checkout-house"
+                        autoComplete="address-line1"
+                        value={addressDraft.house}
+                        onChange={(event) => setAddressDraft((current) => ({ ...current, house: event.target.value }))}
+                        placeholder=" "
+                        maxLength={120}
+                      />
+                      <span>Flat / house / PG *</span>
+                    </label>
+                    <label className={styles.floatingField}>
+                      <input
+                        id="checkout-area"
+                        autoComplete="address-level2"
+                        value={addressDraft.area}
+                        onChange={(event) => {
+                          areaWasEdited.current = true;
+                          setAddressDraft((current) => ({ ...current, area: event.target.value }));
+                        }}
+                        placeholder=" "
+                        maxLength={120}
+                      />
+                      <span>Colony / area *</span>
+                    </label>
+                    <label className={styles.floatingField}>
+                      <input
+                        id="checkout-landmark"
+                        value={addressDraft.landmark}
+                        onChange={(event) => setAddressDraft((current) => ({ ...current, landmark: event.target.value }))}
+                        placeholder=" "
+                        maxLength={120}
+                      />
+                      <span>Nearby landmark (optional)</span>
+                    </label>
+                    <label className={styles.floatingField}>
+                      <input
+                        id="checkout-name"
+                        autoComplete="name"
+                        value={addressDraft.name}
+                        onChange={(event) => setAddressDraft((current) => ({ ...current, name: event.target.value }))}
+                        placeholder=" "
+                        maxLength={80}
+                      />
+                      <span>Receiver name *</span>
+                    </label>
+                    <label className={styles.floatingField}>
+                      <input
+                        id="checkout-phone"
+                        type="tel"
+                        inputMode="numeric"
+                        autoComplete="tel"
+                        value={addressDraft.phone}
+                        onChange={(event) => setAddressDraft((current) => ({
+                          ...current,
+                          phone: event.target.value.replace(/\D/g, "").slice(0, 10)
+                        }))}
+                        placeholder=" "
+                        maxLength={10}
+                      />
+                      <span>Phone number *</span>
+                    </label>
+                  </div>
+                )}
+                {error && <p className={styles.errorText} role="alert">{error}</p>}
+                {toast && <p className={styles.locationToast} role="alert">{toast}</p>}
+              </div>
+
+              <footer className={styles.locationDialogFooter}>
+                <button
+                  type="button"
+                  className={styles.primaryButton}
+                  disabled={
+                    busy || !serviceable || locationLoading ||
+                    !addressDraft.house.trim() || !addressDraft.area.trim() ||
+                    addressDraft.name.trim().length < 2 || !/^[6-9]\d{9}$/.test(addressDraft.phone)
+                  }
+                  onClick={confirmLocation}
+                >
+                  {busy ? "Placing order…" : "Confirm & place order"}
+                </button>
+              </footer>
+            </section>
           </div>
-        ) : locationError ? (
-          <p className={styles.locationError}>
-            Could not identify the area automatically. Enter it below to continue.
-          </p>
-        ) : location ? (
-          <p className={styles.addressPreview}>{location.fullAddress || location.shortAddress}</p>
-        ) : (
-          <p className={styles.addressPreview}>Use current location or choose a point on the map.</p>
         )}
-        {locationSelected && (
-          <p className={serviceable ? styles.serviceAvailable : styles.serviceUnavailable}>
-            {serviceable ? "Delivery available here" : "We don't deliver here yet"}
-          </p>
-        )}
-        <label className={styles.floatingField}>
-          <input
-            id="checkout-house"
-            autoComplete="address-line1"
-            value={addressDraft.house}
-            onChange={(event) => setAddressDraft((current) => ({ ...current, house: event.target.value }))}
-            placeholder=" "
-            maxLength={120}
-          />
-          <span>House / apartment / building *</span>
-        </label>
-        <label className={styles.floatingField}>
-          <input
-            id="checkout-area"
-            autoComplete="address-level2"
-            value={addressDraft.area}
-            onChange={(event) => {
-              areaWasEdited.current = true;
-              setAddressDraft((current) => ({ ...current, area: event.target.value }));
-            }}
-            placeholder=" "
-            maxLength={120}
-          />
-          <span>Area / locality *</span>
-        </label>
-        <label className={styles.floatingField}>
-          <input
-            id="checkout-landmark"
-            value={addressDraft.landmark}
-            onChange={(event) => setAddressDraft((current) => ({ ...current, landmark: event.target.value }))}
-            placeholder=" "
-            maxLength={120}
-          />
-          <span>Nearby landmark (optional)</span>
-        </label>
-        <label className={styles.floatingField}>
-          <input
-            id="checkout-name"
-            autoComplete="name"
-            value={addressDraft.name}
-            onChange={(event) => setAddressDraft((current) => ({ ...current, name: event.target.value }))}
-            placeholder=" "
-            maxLength={80}
-          />
-          <span>Receiver name *</span>
-        </label>
-        <label className={styles.floatingField}>
-          <input
-            id="checkout-phone"
-            type="tel"
-            inputMode="numeric"
-            autoComplete="tel"
-            value={addressDraft.phone}
-            onChange={(event) => setAddressDraft((current) => ({
-              ...current,
-              phone: event.target.value.replace(/\D/g, "").slice(0, 10)
-            }))}
-            placeholder=" "
-            maxLength={10}
-          />
-          <span>Phone number *</span>
-        </label>
-        <button
-          type="button"
-          className={styles.primaryButton}
-          disabled={!serviceable || locationLoading}
-          onClick={confirmLocation}
-        >
-          Confirm address &amp; continue
-        </button>
-        <button
-          type="button"
-          className={styles.currentLocation}
-          onClick={useCurrentLocation}
-          disabled={locationBusy}
-        >
-          <span aria-hidden="true">◎</span>
-          {locationBusy ? "Finding location…" : "Use my current location"}
-        </button>
-      </section>
-
-      {toast && <div className={styles.toast} role="alert">{toast}</div>}
     </main>
   );
 }

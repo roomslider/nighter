@@ -871,6 +871,8 @@ create table if not exists public.order_reviews (
   customer_id uuid references auth.users(id) on delete set null,
   rating smallint not null check (rating between 1 and 5),
   review text not null default '' check (char_length(review) <= 1500),
+  rider_rating smallint check (rider_rating between 1 and 5),
+  rider_review text not null default '' check (char_length(rider_review) <= 300),
   staff_reply text not null default '' check (char_length(staff_reply) <= 1000),
   staff_reply_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),

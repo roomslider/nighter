@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import DeliveryMap from "../maps/delivery-map";
 import { getOrderUpdateCopy } from "../../lib/order-update-copy.js";
 import styles from "./delivery-tracker.module.css";
@@ -19,12 +19,17 @@ export default function DeliveryTracker({
   immersive = false,
   showRiderCard = true,
   onTracking,
-  onDistance
+  onDistance,
+  onDuration
 }) {
   const [tracking, setTracking] = useState(null);
   const [message, setMessage] = useState("Loading live delivery location…");
   const [roadSeconds, setRoadSeconds] = useState(null);
   const [clock, setClock] = useState(() => Date.now());
+  const updateRoadSeconds = useCallback((value) => {
+    setRoadSeconds(value);
+    onDuration?.(value);
+  }, [onDuration]);
 
   useEffect(() => {
     let active = true;
@@ -99,7 +104,8 @@ export default function DeliveryTracker({
               estimated
               destination={tracking.destination}
               kitchen={tracking.kitchen}
-              onDuration={onDuration}
+              onDistance={onDistance}
+              onDuration={updateRoadSeconds}
             />
           </div>
         )}
@@ -128,7 +134,7 @@ export default function DeliveryTracker({
           rider={tracking.rider && { latitude: tracking.rider.latitude, longitude: tracking.rider.longitude }}
           kitchen={tracking.kitchen}
           onDistance={onDistance}
-          onDuration={setRoadSeconds}
+          onDuration={updateRoadSeconds}
         />
       </div>
       {immersive && showRiderCard && tracking.riderDetails && (

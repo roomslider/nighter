@@ -1,0 +1,110 @@
+.reviewForm {
+  display: grid;
+  gap: 12px;
+}
+
+.ratingField {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--customer-border, #39434a);
+  border-radius: 12px;
+  background: var(--customer-surface, #131c22);
+}
+
+.ratingField legend {
+  max-width: 100%;
+  padding: 0 4px;
+  color: var(--customer-text, #f2f5f6);
+  font-size: 13px;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.stars {
+  display: flex;
+  gap: 5px;
+}
+
+.stars button {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--customer-border, #39434a);
+  border-radius: 9px;
+  background: var(--customer-raised, #19252c);
+  color: #78868e;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.stars button.starActive {
+  border-color: var(--customer-accent, #ff9a3d);
+  background: color-mix(in srgb, var(--customer-accent, #ff9a3d) 13%, var(--customer-surface, #131c22));
+  color: var(--customer-accent-strong, #ffb668);
+}
+
+.stars button:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+
+.stars button:focus-visible,
+.actions button:focus-visible,
+.finishButton:focus-visible {
+  outline: 2px solid var(--customer-accent-strong, #ffb668);
+  outline-offset: 2px;
+}
+
+.comment {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 12px;
+  border: 1px solid var(--customer-border, #39434a);
+  border-radius: 10px;
+  background: var(--customer-raised, #19252c);
+  color: var(--customer-text, #f2f5f6);
+  font: inherit;
+  resize: vertical;
+}
+
+.actions {
+  display: grid;
+  gap: 8px;
+}
+
+.actions button,
+.finishButton {
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--customer-accent, #ff9a3d);
+  color: #241608;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.actions button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.actions .skipButton {
+  border: 1px solid var(--customer-border, #39434a);
+  background: transparent;
+  color: var(--customer-muted, #aab6bc);
+}
+
+.finishButton {
+  margin-top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stars button { transition: none; }
+}

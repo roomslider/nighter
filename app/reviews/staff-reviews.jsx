@@ -34,6 +34,12 @@ export default function StaffReviews({ accessToken }) {
             {"★".repeat(review.rating)}{"☆".repeat(5 - review.rating)}
           </strong>
           {review.review && <p>{review.review.slice(0, 240)}</p>}
+          {review.rider_rating && (
+            <p>
+              Rider: {"★".repeat(review.rider_rating)}{"☆".repeat(5 - review.rider_rating)}
+              {review.rider_review && ` · ${review.rider_review.slice(0, 240)}`}
+            </p>
+          )}
         </article>
       )) : <p className="portal-muted">No customer reviews yet.</p>}
       {message && <p role="status" className="portal-muted">{message}</p>}
