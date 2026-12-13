@@ -2,20 +2,15 @@
 /* MIT License, Copyright (c) reshades (Lunar) */
 .verificationForm {
   position: relative;
-  isolation: isolate;
+  width: 100%;
   display: flex;
-  width: min(100%, 20em);
-  min-height: 14em;
   flex-direction: column;
   gap: 10px;
-  overflow: hidden;
-  padding: 1em;
-  border: 1px solid color-mix(in srgb, var(--customer-accent) 48%, transparent);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--customer-surface) 76%, transparent);
-  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
-  -webkit-backdrop-filter: blur(8.2px);
-  backdrop-filter: blur(8.2px);
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .content {
@@ -23,9 +18,10 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 18px;
   margin-top: auto;
   margin-bottom: auto;
+  animation: contentArrive 0.7s cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
 .title {
@@ -42,54 +38,131 @@
   text-align: center;
 }
 
+.autoVerify {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--customer-accent-strong);
+  font-size: 12px;
+  font-weight: 750;
+  text-align: center;
+}
+
 .inp {
   display: flex;
   justify-content: center;
-  gap: 0.3em;
+  gap: 0.24em;
   margin-right: auto;
   margin-left: auto;
 }
 
 .verificationForm .inp .input {
   box-sizing: border-box;
-  width: 2em;
-  height: 2em;
-  flex: 0 0 2em;
+  width: 2.1em;
+  height: 2.1em;
+  flex: 0 0 2.1em;
   padding: 0;
   border: 1px solid var(--customer-accent);
   border-radius: 10px;
   outline: none;
   background: transparent;
   color: var(--customer-text);
-  font-size: 16px;
+  font-size: clamp(18px, 5vw, 20px);
   text-align: center;
-  transition: all 0.6s ease;
+  transition:
+    border-color 0.3s ease,
+    background-color 0.3s ease,
+    transform 0.3s cubic-bezier(0.2, 0.75, 0.25, 1);
+  animation: digitArrive 0.55s cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
 .verificationForm .inp .input:focus {
   border: 1px solid var(--customer-text);
+  background-color: color-mix(in srgb, var(--customer-accent) 12%, transparent);
+  transform: translateY(-3px);
 }
 
 .verificationForm .inp .input:not(:placeholder-shown) {
   opacity: 0.4;
 }
 
-.verificationForm .verifyButton {
-  width: 8.5em;
-  height: 2.3em;
-  min-height: 0;
-  margin-right: auto;
-  margin-left: auto;
-  border: var(--customer-accent) 0.2em solid;
-  border-radius: 11px;
-  background-color: transparent;
-  color: var(--customer-text);
-  transition: all 0.5s ease;
+.phoneEntry {
+  display: grid;
+  width: min(100%, 360px);
+  justify-items: center;
+  gap: 18px;
+  animation: contentArrive 0.7s cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
-.verificationForm .verifyButton:hover:not(:disabled) {
-  background-color: var(--customer-accent);
+.phoneLabel {
+  color: var(--customer-muted);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.phoneInputWrap {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 8px 8px;
+  border-bottom: 1px solid var(--customer-border);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.phoneInputWrap:focus-within {
+  border-color: var(--customer-accent);
+  box-shadow: 0 1px 0 var(--customer-accent);
+}
+
+.countryPrefix {
+  flex: 0 0 auto;
+  color: var(--customer-accent-strong);
+  font-size: 18px;
+  font-weight: 850;
+}
+
+.phoneEntry .phoneInputWrap .mobileInput {
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  padding: 6px 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0;
+  background: transparent !important;
+  color: var(--customer-text) !important;
+  font-size: 20px;
+  letter-spacing: 0.04em;
+}
+
+.phoneInputWrap .mobileInput::placeholder {
+  color: color-mix(in srgb, var(--customer-muted) 65%, transparent);
+  font-size: 15px;
+  letter-spacing: 0;
+}
+
+.phoneEntry .sendButton {
+  width: min(100%, 300px);
+  min-height: 46px;
+  border: 1px solid var(--customer-accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--customer-accent) 12%, transparent);
+  color: var(--customer-text);
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
+}
+
+.phoneEntry .sendButton:hover:not(:disabled) {
+  background: var(--customer-accent);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--customer-accent) 30%, transparent);
   color: #241608;
+  transform: translateY(-2px);
+}
+
+.phoneEntry .sendButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
 }
 
 .verificationForm .changePhone {
@@ -112,8 +185,8 @@
 .svg {
   position: absolute;
   z-index: 0;
-  top: 50%;
-  right: -55px;
+  top: 40%;
+  right: -75px;
   width: 200px;
   height: 200px;
   opacity: 0.5;
@@ -130,12 +203,113 @@
   0% {
     transform: translateY(-70px);
   }
-
   50% {
     transform: translateY(-19px);
   }
 
   100% {
     transform: translateY(-70px);
+  }
+}
+
+.inp .input:nth-child(1) { animation-delay: 0.05s; }
+.inp .input:nth-child(2) { animation-delay: 0.1s; }
+.inp .input:nth-child(3) { animation-delay: 0.15s; }
+.inp .input:nth-child(4) { animation-delay: 0.2s; }
+.inp .input:nth-child(5) { animation-delay: 0.25s; }
+.inp .input:nth-child(6) { animation-delay: 0.3s; }
+
+:global(.customerTheme.portal.loginPage.phoneLoginPage) {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  width: 100%;
+  min-height: 100svh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: clamp(24px, 7vh, 60px) 20px calc(92px + env(safe-area-inset-bottom, 0px));
+  background:
+    radial-gradient(ellipse at 18% 18%, color-mix(in srgb, var(--customer-accent) 14%, transparent), transparent 40%),
+    radial-gradient(ellipse at 88% 78%, color-mix(in srgb, #57c7d4 12%, transparent), transparent 42%),
+    var(--customer-bg);
+}
+
+:global(.customerTheme.portal.loginPage.phoneLoginPage)::before {
+  position: absolute;
+  z-index: 0;
+  inset: -25%;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 35% 45%, color-mix(in srgb, var(--customer-accent) 16%, transparent), transparent 34%),
+    radial-gradient(ellipse at 72% 54%, color-mix(in srgb, #8257d8 15%, transparent), transparent 40%);
+  content: "";
+  filter: blur(34px);
+  animation: ambientDrift 10s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+:global(.customerTheme.portal.phoneLoginPage > .loginCard.phoneLoginCard) {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 460px);
+  max-width: 460px;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: cardArrive 0.65s cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+:global(.phoneLoginPage .loginBrand) {
+  justify-content: center;
+}
+
+:global(.phoneLoginPage .loginCard h1),
+:global(.phoneLoginPage .loginCard > p) {
+  text-align: center;
+}
+
+:global(.phoneLoginPage .phoneOtpForm) {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+@keyframes contentArrive {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes digitArrive {
+  from { opacity: 0; transform: translateY(12px) scale(0.88); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes cardArrive {
+  from { opacity: 0; transform: translateY(18px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ambientDrift {
+  from { opacity: 0.55; transform: translate3d(-1.5%, -1%, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(1.5%, 1%, 0) scale(1.04); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content,
+  .phoneEntry,
+  .verificationForm .inp .input,
+  .sendButton,
+  .svg,
+  :global(.customerTheme.portal.loginPage.phoneLoginPage)::before,
+  :global(.customerTheme.portal.phoneLoginPage > .loginCard.phoneLoginCard) {
+    animation: none;
+    transition: none;
   }
 }

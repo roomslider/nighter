@@ -41,14 +41,14 @@ export default function LoginPanel() {
   }, [router]);
 
   return (
-    <main className="portal loginPage customerTheme">
-      <section className="portal-card loginCard">
+    <main className="portal loginPage customerTheme phoneLoginPage">
+      <section className="portal-card loginCard phoneLoginCard">
         <div className="loginBrand">
           <img src="/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg" alt="" />
           <span className="loginEyebrow">WELCOME TO NIGHTERS</span>
         </div>
         <h1>Login with mobile OTP</h1>
-        <p>Enter your mobile number and verify the six-digit code sent by SMS.</p>
+        <p>Secure sign-in with SMS.</p>
         {authReady && (
           <PhoneOtpLogin
             supabase={supabase}

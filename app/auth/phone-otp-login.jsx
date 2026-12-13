@@ -14,13 +14,18 @@ function normalizeIndianPhone(value) {
   return /^[6-9]\d{9}$/.test(local) ? `+91${local}` : "";
 }
 
-export default function PhoneOtpLogin({ supabase, onMessage, onComplete }) {
+export default function PhoneOtpLogin({
+  supabase,
+  onMessage,
+  onComplete
+}) {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [sentTo, setSentTo] = useState("");
   const [verifiedSession, setVerifiedSession] = useState(null);
   const [busy, setBusy] = useState(false);
   const otpInputs = useRef([]);
+  const verificationStarted = useRef(false);
 
   function updateOtpDigit(index, value) {
     const digits = value.replace(/\D/g, "");
@@ -28,16 +33,17 @@ export default function PhoneOtpLogin({ supabase, onMessage, onComplete }) {
       const pasted = digits.slice(0, 6);
       setCode(pasted);
       otpInputs.current[Math.min(pasted.length, 5)]?.focus();
+      if (pasted.length === 6) void verifyOtp(pasted);
       return;
     }
 
     const digit = digits.slice(-1);
-    setCode((current) => {
-      const next = Array.from({ length: 6 }, (_, position) => current[position] || "");
-      next[index] = digit;
-      return next.join("");
-    });
+    const nextCode = Array.from({ length: 6 }, (_, position) =>
+      position === index ? digit : code[position] || ""
+    ).join("");
+    setCode(nextCode);
     if (digit && index < 5) otpInputs.current[index + 1]?.focus();
+    if (nextCode.length === 6) void verifyOtp(nextCode);
   }
 
   function handleOtpPaste(event) {
@@ -46,6 +52,7 @@ export default function PhoneOtpLogin({ supabase, onMessage, onComplete }) {
     event.preventDefault();
     setCode(pasted);
     otpInputs.current[Math.min(pasted.length, 5)]?.focus();
+    if (pasted.length === 6) void verifyOtp(pasted);
   }
 
   function handleOtpKeyDown(index, event) {
@@ -76,7 +83,7 @@ export default function PhoneOtpLogin({ supabase, onMessage, onComplete }) {
       if (error) throw error;
       setPhone(normalized.slice(3));
       setSentTo(normalized);
-      onMessage(`A six-digit sign-in code was sent to ${normalized}.`);
+      onMessage("");
     } catch (error) {
       onMessage(error.message || "Could not send a sign-in code.");
     } finally {
@@ -102,17 +109,18 @@ export default function PhoneOtpLogin({ supabase, onMessage, onComplete }) {
     onComplete(session);
   }
 
-  async function verifyCode(event) {
-    event.preventDefault();
-    if (!supabase || busy || !sentTo) return;
-    const token = code.trim();
+  async function verifyOtp(value) {
+    if (!supabase || busy || verificationStarted.current || !sentTo) return;
+    const token = String(value || "").trim();
     if (!/^\d{6}$/.test(token)) {
       onMessage("Enter the six-digit code from your SMS.");
       return;
     }
 
+    verificationStarted.current = true;
     setBusy(true);
     onMessage("");
+    let refocusFirstInput = false;
     try {
       const response = await fetch("/api/auth/verify-phone", {
         method: "POST",
@@ -128,9 +136,20 @@ export default function PhoneOtpLogin({ supabase, onMessage, onComplete }) {
       await finishLogin(data.session);
     } catch (error) {
       onMessage(error.message || "That code could not be verified.");
+      setCode("");
+      refocusFirstInput = true;
     } finally {
+      verificationStarted.current = false;
       setBusy(false);
+      if (refocusFirstInput) {
+        window.setTimeout(() => otpInputs.current[0]?.focus(), 0);
+      }
     }
+  }
+
+  function verifyCode(event) {
+    event.preventDefault();
+    void verifyOtp(code);
   }
 
   async function retryProfileSave() {
@@ -149,25 +168,25 @@ export default function PhoneOtpLogin({ supabase, onMessage, onComplete }) {
   return (
     <div className="portal-form phoneOtpForm">
       {!sentTo ? (
-        <>
-          <label htmlFor="customer-phone">Mobile number</label>
-          <div className="phoneOtpInput">
-            <span>+91</span>
+        <div className={styles.phoneEntry}>
+          <label className={styles.phoneLabel} htmlFor="customer-phone">Mobile number</label>
+          <div className={styles.phoneInputWrap}>
+            <span className={styles.countryPrefix}>+91</span>
             <input
               id="customer-phone"
+              className={styles.mobileInput}
               type="tel"
               autoComplete="tel-national"
               inputMode="numeric"
               maxLength={10}
               value={phone}
               onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(-10))}
-              placeholder="10-digit mobile number"
             />
           </div>
-          <button type="button" disabled={busy || !supabase} onClick={sendCode}>
-            {busy ? "Sending code…" : "Send OTP"}
+          <button type="button" className={styles.sendButton} disabled={busy || !supabase} onClick={sendCode}>
+            {busy ? "Sending…" : "Send code"}
           </button>
-        </>
+        </div>
       ) : verifiedSession ? (
         <button type="button" disabled={busy} onClick={retryProfileSave}>
           {busy ? "Saving profile…" : "Retry saving phone and continue"}
@@ -183,7 +202,7 @@ export default function PhoneOtpLogin({ supabase, onMessage, onComplete }) {
           </svg>
           <div className={styles.content}>
             <p className={styles.title}>OTP Verification</p>
-            <p className={styles.description}>Enter the six-digit code sent to {sentTo}.</p>
+            <p className={styles.description}>Code sent to {sentTo}.</p>
             <div className={styles.inp} role="group" aria-label="Six-digit verification code">
               {Array.from({ length: 6 }, (_, index) => (
                 <input
@@ -197,15 +216,15 @@ export default function PhoneOtpLogin({ supabase, onMessage, onComplete }) {
                   value={code[index] || ""}
                   aria-label={`OTP digit ${index + 1}`}
                   placeholder=" "
+                  disabled={busy || !supabase}
+                  onFocus={(event) => event.target.select()}
                   onChange={(event) => updateOtpDigit(index, event.target.value)}
                   onKeyDown={(event) => handleOtpKeyDown(index, event)}
                   onPaste={handleOtpPaste}
                 />
               ))}
             </div>
-            <button type="submit" className={styles.verifyButton} disabled={busy || !supabase}>
-              {busy ? "Verifying…" : "Verify"}
-            </button>
+            {busy && <p className={styles.autoVerify} role="status">Verifying…</p>}
             <button
               type="button"
               className={styles.changePhone}
@@ -222,7 +241,6 @@ export default function PhoneOtpLogin({ supabase, onMessage, onComplete }) {
           </div>
         </form>
       )}
-      <small>OTP expires in 5 minutes. You can request another code after 60 seconds.</small>
     </div>
   );
 }
