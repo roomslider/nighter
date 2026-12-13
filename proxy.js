@@ -1,5 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
+import {
+  DELIVERY_LOCATION_COOKIE,
+  requiresDeliveryLocation
+} from "./lib/delivery-location.js";
 
 function redirectToLogin(request, response) {
   const loginUrl = new URL("/login", request.url);
@@ -9,6 +13,18 @@ function redirectToLogin(request, response) {
   loginUrl.searchParams.set("next", requestedPath);
 
   const redirectResponse = NextResponse.redirect(loginUrl);
+  for (const cookie of response.cookies.getAll()) {
+    redirectResponse.cookies.set(cookie);
+  }
+  redirectResponse.cookies.set(DELIVERY_LOCATION_COOKIE, "", {
+    maxAge: 0,
+    path: "/"
+  });
+  return redirectResponse;
+}
+
+function redirectToLocation(request, response) {
+  const redirectResponse = NextResponse.redirect(new URL("/location-setup", request.url));
   for (const cookie of response.cookies.getAll()) {
     redirectResponse.cookies.set(cookie);
   }
@@ -52,7 +68,17 @@ export async function proxy(request) {
         );
       }
     }
-    if (user) return response;
+    if (user) {
+      const locationCookie = request.cookies.get(DELIVERY_LOCATION_COOKIE)?.value;
+      if (
+        request.nextUrl.pathname !== "/location-setup" &&
+        requiresDeliveryLocation(user.app_metadata?.role) &&
+        locationCookie !== user.id
+      ) {
+        return redirectToLocation(request, response);
+      }
+      return response;
+    }
     if (error?.name === "AuthRetryableFetchError") {
       return NextResponse.json(
         { error: "Sign-in is temporarily unavailable. Please try again." },

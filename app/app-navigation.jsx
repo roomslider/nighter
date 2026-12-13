@@ -6,9 +6,11 @@ import { useCart } from "./app-providers";
 import styles from "./app-navigation.module.css";
 
 function isHiddenRoute(pathname) {
-  return ["/admin", "/kitchen", "/rider", "/staff", "/staff-app"].some((route) =>
-    pathname === route || pathname.startsWith(`${route}/`)
-  );
+  return pathname === "/login" ||
+    pathname === "/location-setup" ||
+    ["/admin", "/kitchen", "/rider", "/staff", "/staff-app"].some((route) =>
+      pathname === route || pathname.startsWith(`${route}/`)
+    );
 }
 
 export default function AppNavigation() {

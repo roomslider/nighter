@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart, useMenu } from "../app-providers";
 import { NativeStaff } from "../../lib/native-staff-plugin.js";
+import { getDefaultDeliveryAddress } from "../../lib/delivery-location.js";
 import OrderSummary from "./order-summary";
 import { MINIMUM_ORDER_TOTAL_INR } from "../../lib/order-pricing.js";
 import { DELIVERY_HUB, isDeliveryAvailable } from "../../lib/delivery-config.js";
@@ -223,6 +224,48 @@ export default function CheckoutPanel({ onOrderPlaced }) {
         name: current.name || name,
         phone: current.phone || phone
       }));
+
+      const defaultAddress = getDefaultDeliveryAddress(result.profile?.addresses);
+      let hasCheckoutDraft = false;
+      try {
+        hasCheckoutDraft = isCheckoutAddress(
+          JSON.parse(sessionStorage.getItem(CHECKOUT_DRAFT_ADDRESS_KEY) || "null")
+        );
+      } catch (storageError) {
+        console.warn("Could not check the saved checkout address.", storageError);
+      }
+      if (defaultAddress && !hasCheckoutDraft && !locationSelectedRef.current) {
+        const address = {
+          type: defaultAddress.type || "home",
+          house: defaultAddress.house || defaultAddress.flatRoom,
+          floor: defaultAddress.floor || "",
+          landmark: defaultAddress.landmark || "",
+          name,
+          phone,
+          area: defaultAddress.area,
+          lat: defaultAddress.latitude,
+          lng: defaultAddress.longitude
+        };
+        setSavedAddress(address);
+        areaWasEdited.current = true;
+        locationSelectedRef.current = true;
+        setLocationSelected(true);
+        setMapCenter({ latitude: address.lat, longitude: address.lng });
+        setLocation({
+          name: address.area,
+          shortAddress: address.area,
+          fullAddress: addressText(address),
+          latitude: address.lat,
+          longitude: address.lng
+        });
+        setAddressDraft((current) => ({
+          ...current,
+          house: current.house || address.house,
+          area: current.area || address.area,
+          name: current.name || name,
+          phone: current.phone || phone
+        }));
+      }
     }).catch((profileError) => {
       if (active) setToast(profileError.message || "Could not load your profile.");
     });
@@ -407,14 +450,37 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     setLocationLoading(false);
     setError("");
     setToast("");
-    setLocationChoice("somewhere_else");
-    locationSelectedRef.current = false;
-    setLocationSelected(false);
-    setMapCenter(deliveryHub);
-    setLocation(null);
     setLocationError("");
-    areaWasEdited.current = false;
-    setAddressDraft((current) => ({ ...current, area: "" }));
+    if (savedAddress && isCheckoutAddress(savedAddress)) {
+      setLocationChoice("current_location");
+      locationSelectedRef.current = true;
+      setLocationSelected(true);
+      areaWasEdited.current = true;
+      setMapCenter({ latitude: savedAddress.lat, longitude: savedAddress.lng });
+      setLocation({
+        name: savedAddress.area,
+        shortAddress: savedAddress.area,
+        fullAddress: addressText(savedAddress),
+        latitude: savedAddress.lat,
+        longitude: savedAddress.lng
+      });
+      setAddressDraft((current) => ({
+        ...current,
+        house: savedAddress.house,
+        area: savedAddress.area,
+        landmark: savedAddress.landmark || "",
+        name: savedAddress.name || current.name,
+        phone: savedAddress.phone || current.phone
+      }));
+    } else {
+      setLocationChoice("somewhere_else");
+      locationSelectedRef.current = false;
+      setLocationSelected(false);
+      setMapCenter(deliveryHub);
+      setLocation(null);
+      areaWasEdited.current = false;
+      setAddressDraft((current) => ({ ...current, area: "" }));
+    }
     setStep("location");
   }
 

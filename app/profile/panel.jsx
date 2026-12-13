@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
 import styles from "./profile.module.css";
 
@@ -17,6 +18,7 @@ const EMPTY_ADDRESS = { type: "home", label: "Home", flatRoom: "", area: "", lan
 const EMPTY_PROFILE = { username: "", fullName: "", phone: "", age: "", addresses: [EMPTY_ADDRESS] };
 
 export default function ProfilePanel() {
+  const router = useRouter();
   const [supabase, setSupabase] = useState(null);
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
@@ -104,6 +106,7 @@ export default function ProfilePanel() {
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
     if (error) setMessage(error.message);
+    else router.replace("/");
   }
 
   async function saveProfile(event) {
