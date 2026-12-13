@@ -165,6 +165,60 @@
   opacity: 0.65;
 }
 
+.oauthDivider {
+  display: flex;
+  width: min(100%, 300px);
+  align-items: center;
+  gap: 12px;
+  color: var(--customer-muted);
+  font-size: 11px;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+
+.oauthDivider::before,
+.oauthDivider::after {
+  height: 1px;
+  flex: 1;
+  background: var(--customer-border);
+  content: "";
+}
+
+:global(.customerTheme.portal) .phoneEntry .googleButton {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  min-height: 48px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--customer-border);
+  border-radius: 50%;
+  background: var(--customer-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  color: var(--customer-text);
+  cursor: pointer;
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.25s ease;
+}
+
+:global(.customerTheme.portal) .phoneEntry .googleButton:hover:not(:disabled) {
+  border-color: var(--customer-accent);
+  box-shadow: 0 0 20px color-mix(in srgb, var(--customer-accent) 28%, transparent);
+  transform: translateY(-2px) scale(1.04);
+}
+
+:global(.customerTheme.portal) .phoneEntry .googleButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.googleIcon {
+  width: 23px;
+  height: 23px;
+}
+
 .verificationForm .changePhone {
   min-height: 0;
   margin: 0 auto;

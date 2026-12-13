@@ -5,6 +5,7 @@
 
 import { useRef, useState } from "react";
 import styles from "./phone-otp-form.module.css";
+import GoogleLogin from "./google-login";
 
 function normalizeIndianPhone(value) {
   const digits = String(value || "").replace(/\D/g, "");
@@ -186,6 +187,7 @@ export default function PhoneOtpLogin({
           <button type="button" className={styles.sendButton} disabled={busy || !supabase} onClick={sendCode}>
             {busy ? "Sending…" : "Send code"}
           </button>
+          <GoogleLogin supabase={supabase} onMessage={onMessage} disabled={busy} />
         </div>
       ) : verifiedSession ? (
         <button type="button" disabled={busy} onClick={retryProfileSave}>
