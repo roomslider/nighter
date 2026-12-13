@@ -10,6 +10,7 @@ import DeliveryMap from "../maps/delivery-map";
 import OrderChat from "../chat/order-chat";
 import StaffReviews from "../reviews/staff-reviews";
 import PasswordLogin from "../auth/password-login";
+import toggleStyles from "./pixel-toggle.module.css";
 
 const KITCHEN_NEXT = {
   accepted: "preparing",
@@ -1108,17 +1109,48 @@ export default function StaffPanel({ role }) {
             {isAuthorized && !adminPreview && (
               <section className="portal-card kitchen-presence rider-presence">
                 <span>{busy ? "Updating…" : shiftActive ? "Online" : "Offline"}</span>
-                <button
-                  type="button"
-                  className="kitchen-toggle"
-                  role="switch"
-                  aria-checked={shiftActive}
-                  aria-label={`Rider ${shiftActive ? "online" : "offline"}`}
-                  disabled={busy}
-                  onClick={shiftActive ? endShift : startShift}
-                >
-                  <span />
-                </button>
+                <label className={toggleStyles.switchLabel}>
+                  <input
+                    type="checkbox"
+                    className={toggleStyles.switchCheckbox}
+                    role="switch"
+                    checked={shiftActive}
+                    aria-label={`Rider ${shiftActive ? "online" : "offline"}`}
+                    disabled={busy}
+                    onChange={(event) => {
+                      if (event.target.checked) void startShift();
+                      else void endShift();
+                    }}
+                  />
+                  <span className={toggleStyles.switchTrack}>
+                    <span className={`${toggleStyles.indicatorWrapper} ${toggleStyles.indicatorOnWrap}`}>
+                      <svg viewBox="0 0 8 8" className={toggleStyles.pixelIndicator} fill="currentColor">
+                        <path d="M1,4h2v2H1zm1,1h2v2H2zm1,1h2v2H3zm1,-2h2v3H4zm1,-2h2v3H5zm1,-2h2v3H6z" />
+                      </svg>
+                    </span>
+                    <span className={`${toggleStyles.indicatorWrapper} ${toggleStyles.indicatorOffWrap}`}>
+                      <svg viewBox="0 0 8 8" className={toggleStyles.pixelIndicator} fill="currentColor">
+                        <path d="M3,3h2v2H3zM2,2h2v2H2zM1,1h2v2H1zM4,2h2v2H4zM5,1h2v2H5zM2,4h2v2H2zM1,5h2v2H1zM4,4h2v2H4zM5,5h2v2H5z" />
+                      </svg>
+                    </span>
+                    <span className={toggleStyles.coinThumb}>
+                      <span className={`${toggleStyles.face} ${toggleStyles.faceSad}`}>
+                        <svg viewBox="0 0 16 16" fill="currentColor">
+                          <path d="M3,2h3v1H3zm7,1h3v-1h-3z" />
+                          <path d="M4,4h2v3H4zm6,0h2v3h-2z" />
+                          <path d="M3,11h2v2H3zm8,0h2v2h-2zm-6,-2h6v2H5z" />
+                        </svg>
+                      </span>
+                      <span className={`${toggleStyles.face} ${toggleStyles.faceHappy}`}>
+                        <svg viewBox="0 0 16 16" fill="currentColor">
+                          <path d="M3,2h3v1H3zm7,0h3v1h-3z" />
+                          <path d="M4,4h2v3H4zm6,0h2v3h-2z" />
+                          <path d="M3,9h2v2H3zm8,0h2v2h-2zm-6,2h6v2H5z" />
+                        </svg>
+                      </span>
+                    </span>
+                  </span>
+                </label>
                 {installPrompt && <button type="button" className="rider-sign-out" onClick={installApp}>Install app</button>}
                 <button type="button" className="rider-sign-out" onClick={signOut}>Sign out</button>
               </section>
