@@ -56,9 +56,6 @@ export async function POST(request) {
     return Response.json({ saved: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Could not save customer push subscription:", error.message);
-    if (error.code === "SUBSCRIPTION_OWNED") {
-      return jsonError(error.message, 409);
-    }
     if (error.code === "42P01" || error.code === "PGRST205") {
       return jsonError("Customer notification storage is not configured. Apply the Phase 6 database migration.", 503);
     }
