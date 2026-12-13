@@ -199,8 +199,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       },
       body: JSON.stringify({
         textMessage: {
-          text:
-            `Your Nighters verification code is N-${otp}. It expires in 5 minutes. Do not share it.`,
+          text: `N-${otp}`,
         },
         phoneNumbers: [mobile],
       }),
