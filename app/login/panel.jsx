@@ -17,6 +17,7 @@ function getReturnPath() {
 export default function LoginPanel() {
   const router = useRouter();
   const [supabase, setSupabase] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
@@ -25,19 +26,18 @@ export default function LoginPanel() {
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!url || !key) {
       setMessage("Customer sign-in is not configured yet.");
+      setAuthReady(true);
       return undefined;
     }
 
     const client = createBrowserClient(url, key);
     setSupabase(client);
-    const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
-      if (session) router.replace(landingPathForSession(session, next));
-    });
     client.auth.getSession().then(({ data, error }) => {
       if (error) setMessage("Could not check your sign-in session.");
       else if (data.session) router.replace(landingPathForSession(data.session, next));
-    }).catch(() => setMessage("Could not check your sign-in session."));
-    return () => listener.subscription.unsubscribe();
+    }).catch(() => setMessage("Could not check your sign-in session."))
+      .finally(() => setAuthReady(true));
+    return undefined;
   }, [router]);
 
   return (
@@ -47,9 +47,15 @@ export default function LoginPanel() {
           <img src="/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg" alt="" />
           <span className="loginEyebrow">WELCOME TO NIGHTERS</span>
         </div>
-        <h1>Continue with your phone</h1>
-        <p>Verify your mobile number with an SMS code to place an order and view your order history.</p>
-        <PhoneOtpLogin supabase={supabase} onMessage={setMessage} />
+        <h1>Login with mobile OTP</h1>
+        <p>Enter your mobile number and verify the six-digit code sent by SMS.</p>
+        {authReady && (
+          <PhoneOtpLogin
+            supabase={supabase}
+            onMessage={setMessage}
+            onComplete={(session) => router.replace(landingPathForSession(session, getReturnPath()))}
+          />
+        )}
         {message && <p role="status" className="portal-muted">{message}</p>}
       </section>
     </main>
