@@ -1,0 +1,141 @@
+/* From Uiverse.io by reshades - https://uiverse.io/reshades/pink-bobcat-64 */
+/* MIT License, Copyright (c) reshades (Lunar) */
+.verificationForm {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  width: min(100%, 20em);
+  min-height: 14em;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  padding: 1em;
+  border: 1px solid color-mix(in srgb, var(--customer-accent) 48%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--customer-surface) 76%, transparent);
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+  -webkit-backdrop-filter: blur(8.2px);
+  backdrop-filter: blur(8.2px);
+}
+
+.content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: auto;
+  margin-bottom: auto;
+}
+
+.title {
+  margin: 0;
+  color: var(--customer-text);
+  font-weight: bolder;
+  text-align: center;
+}
+
+.description {
+  margin: 0;
+  color: var(--customer-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.inp {
+  display: flex;
+  justify-content: center;
+  gap: 0.3em;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.verificationForm .inp .input {
+  box-sizing: border-box;
+  width: 2em;
+  height: 2em;
+  flex: 0 0 2em;
+  padding: 0;
+  border: 1px solid var(--customer-accent);
+  border-radius: 10px;
+  outline: none;
+  background: transparent;
+  color: var(--customer-text);
+  font-size: 16px;
+  text-align: center;
+  transition: all 0.6s ease;
+}
+
+.verificationForm .inp .input:focus {
+  border: 1px solid var(--customer-text);
+}
+
+.verificationForm .inp .input:not(:placeholder-shown) {
+  opacity: 0.4;
+}
+
+.verificationForm .verifyButton {
+  width: 8.5em;
+  height: 2.3em;
+  min-height: 0;
+  margin-right: auto;
+  margin-left: auto;
+  border: var(--customer-accent) 0.2em solid;
+  border-radius: 11px;
+  background-color: transparent;
+  color: var(--customer-text);
+  transition: all 0.5s ease;
+}
+
+.verificationForm .verifyButton:hover:not(:disabled) {
+  background-color: var(--customer-accent);
+  color: #241608;
+}
+
+.verificationForm .changePhone {
+  min-height: 0;
+  margin: 0 auto;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--customer-accent-strong);
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.verificationForm :disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.svg {
+  position: absolute;
+  z-index: 0;
+  top: 50%;
+  right: -55px;
+  width: 200px;
+  height: 200px;
+  opacity: 0.5;
+  filter: blur(20px);
+  animation: floatShape 3s infinite;
+  pointer-events: none;
+}
+
+.svgPath {
+  fill: var(--customer-accent);
+}
+
+@keyframes floatShape {
+  0% {
+    transform: translateY(-70px);
+  }
+
+  50% {
+    transform: translateY(-19px);
+  }
+
+  100% {
+    transform: translateY(-70px);
+  }
+}

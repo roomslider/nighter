@@ -1,6 +1,10 @@
 "use client";
 
-import { useState } from "react";
+/* From Uiverse.io by reshades - https://uiverse.io/reshades/pink-bobcat-64 */
+/* MIT License, Copyright (c) reshades (Lunar) */
+
+import { useRef, useState } from "react";
+import styles from "./phone-otp-form.module.css";
 
 function normalizeIndianPhone(value) {
   const digits = String(value || "").replace(/\D/g, "");
@@ -16,6 +20,43 @@ export default function PhoneOtpLogin({ supabase, onMessage, onComplete }) {
   const [sentTo, setSentTo] = useState("");
   const [verifiedSession, setVerifiedSession] = useState(null);
   const [busy, setBusy] = useState(false);
+  const otpInputs = useRef([]);
+
+  function updateOtpDigit(index, value) {
+    const digits = value.replace(/\D/g, "");
+    if (digits.length > 1) {
+      const pasted = digits.slice(0, 6);
+      setCode(pasted);
+      otpInputs.current[Math.min(pasted.length, 5)]?.focus();
+      return;
+    }
+
+    const digit = digits.slice(-1);
+    setCode((current) => {
+      const next = Array.from({ length: 6 }, (_, position) => current[position] || "");
+      next[index] = digit;
+      return next.join("");
+    });
+    if (digit && index < 5) otpInputs.current[index + 1]?.focus();
+  }
+
+  function handleOtpPaste(event) {
+    const pasted = event.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+    if (!pasted) return;
+    event.preventDefault();
+    setCode(pasted);
+    otpInputs.current[Math.min(pasted.length, 5)]?.focus();
+  }
+
+  function handleOtpKeyDown(index, event) {
+    if (event.key === "Backspace" && !code[index] && index > 0) {
+      otpInputs.current[index - 1]?.focus();
+    } else if (event.key === "ArrowLeft" && index > 0) {
+      otpInputs.current[index - 1]?.focus();
+    } else if (event.key === "ArrowRight" && index < 5) {
+      otpInputs.current[index + 1]?.focus();
+    }
+  }
 
   async function sendCode() {
     if (!supabase || busy) return;
@@ -132,30 +173,53 @@ export default function PhoneOtpLogin({ supabase, onMessage, onComplete }) {
           {busy ? "Saving profile…" : "Retry saving phone and continue"}
         </button>
       ) : (
-        <form onSubmit={verifyCode}>
-          <label htmlFor="customer-phone-otp">Six-digit OTP</label>
-          <p>Enter the code sent to {sentTo}.</p>
-          <input
-            id="customer-phone-otp"
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            value={code}
-            onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-            placeholder="Enter OTP"
-          />
-          <button type="submit" disabled={busy || !supabase}>
-            {busy ? "Verifying…" : "Verify and continue"}
-          </button>
-          <button type="button" className="phoneOtpResend" disabled={busy} onClick={() => {
-            setSentTo("");
-            setCode("");
-            setVerifiedSession(null);
-            onMessage("");
-          }}>
-            Change phone number
-          </button>
+        <form className={styles.verificationForm} onSubmit={verifyCode}>
+          <svg className={styles.svg} viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path
+              className={styles.svgPath}
+              d="M56.8,-23.9C61.7,-3.2,45.7,18.8,26.5,31.7C7.2,44.6,-15.2,48.2,-35.5,36.5C-55.8,24.7,-73.9,-2.6,-67.6,-25.2C-61.3,-47.7,-30.6,-65.6,-2.4,-64.8C25.9,-64.1,51.8,-44.7,56.8,-23.9Z"
+              transform="translate(100 100)"
+            />
+          </svg>
+          <div className={styles.content}>
+            <p className={styles.title}>OTP Verification</p>
+            <p className={styles.description}>Enter the six-digit code sent to {sentTo}.</p>
+            <div className={styles.inp} role="group" aria-label="Six-digit verification code">
+              {Array.from({ length: 6 }, (_, index) => (
+                <input
+                  key={index}
+                  ref={(element) => { otpInputs.current[index] = element; }}
+                  className={styles.input}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete={index === 0 ? "one-time-code" : "off"}
+                  maxLength={6}
+                  value={code[index] || ""}
+                  aria-label={`OTP digit ${index + 1}`}
+                  placeholder=" "
+                  onChange={(event) => updateOtpDigit(index, event.target.value)}
+                  onKeyDown={(event) => handleOtpKeyDown(index, event)}
+                  onPaste={handleOtpPaste}
+                />
+              ))}
+            </div>
+            <button type="submit" className={styles.verifyButton} disabled={busy || !supabase}>
+              {busy ? "Verifying…" : "Verify"}
+            </button>
+            <button
+              type="button"
+              className={styles.changePhone}
+              disabled={busy}
+              onClick={() => {
+                setSentTo("");
+                setCode("");
+                setVerifiedSession(null);
+                onMessage("");
+              }}
+            >
+              Change phone number
+            </button>
+          </div>
         </form>
       )}
       <small>OTP expires in 5 minutes. You can request another code after 60 seconds.</small>
