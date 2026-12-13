@@ -36,15 +36,11 @@ export default function LoginPanel() {
 
     const client = createBrowserClient(url, key);
     setSupabase(client);
-    const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
-      redirectSession(session, next);
-    });
     client.auth.getSession().then(({ data, error }) => {
       if (error) setMessage("Could not check your sign-in session.");
       else redirectSession(data.session, next);
     }).catch(() => setMessage("Could not check your sign-in session."))
       .finally(() => setAuthReady(true));
-    return () => authListener.subscription.unsubscribe();
   }, [router]);
 
   return (
