@@ -45,6 +45,17 @@
   background: #2ca66f;
 }
 
+.kitchenDot {
+  background: #e03932;
+}
+
+.routeDot {
+  width: 16px !important;
+  height: 0 !important;
+  border-top: 3px dotted #f4ba73;
+  border-radius: 0 !important;
+}
+
 .riderDot {
   background: #4285f4;
 }

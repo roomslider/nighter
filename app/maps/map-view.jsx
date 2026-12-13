@@ -155,7 +155,7 @@ function RoadRoute({ destination, origin, onDistance, onDuration, onStatus, esti
   }, [destination?.latitude, destination?.longitude, origin?.latitude, origin?.longitude, onDistance, onDuration, onStatus, estimated]);
 
   return route && <Polyline positions={route} pathOptions={estimated
-    ? { color: "#f4ba73", weight: 4, opacity: 0.75, dashArray: "3 9" }
+    ? { color: "#f4ba73", weight: 5, opacity: 0.9, dashArray: "1 8", lineCap: "round" }
     : { color: "#e03932", weight: 5, opacity: 0.9 }} />;
 }
 

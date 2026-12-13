@@ -66,7 +66,9 @@ export default function DeliveryMap({
         <>
           <div className={styles.legend}>
             {destination && <span><i className={styles.destinationDot} /> Destination</span>}
+            {kitchen && <span><i className={styles.kitchenDot} /> Kitchen</span>}
             {rider && <span><i className={styles.riderDot} /> Rider</span>}
+            {estimated && kitchen && <span><i className={styles.routeDot} /> Estimated route</span>}
             {distance !== null && <span className={styles.distance}>Road distance · {(distance / 1000).toFixed(1)} km</span>}
             {duration !== null && <span className={styles.distance}>Route · {Math.max(1, Math.ceil(duration / 60))} min</span>}
           </div>

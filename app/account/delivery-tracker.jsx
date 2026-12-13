@@ -12,6 +12,18 @@ function riderPhoneHref(phone) {
   return `tel:+${normalized}`;
 }
 
+function trackingMessage(body) {
+  if (body.rider) return "Live delivery location is available.";
+  if (
+    !["delivered", "cancelled", "rejected"].includes(body.status) &&
+    body.destination &&
+    body.kitchen
+  ) {
+    return "The dotted line shows the estimated route from the kitchen to your home. Live rider location appears when available.";
+  }
+  return "Live delivery tracking will appear once the rider is on the way.";
+}
+
 export default function DeliveryTracker({
   orderId,
   accessToken,
@@ -44,7 +56,7 @@ export default function DeliveryTracker({
         if (!active) return;
         setTracking(body);
         onTracking?.(body);
-        setMessage(body.rider ? "Live delivery location is available." : "Live delivery tracking will appear once the rider is on the way.");
+        setMessage(trackingMessage(body));
       } catch (error) {
         if (active) setMessage(error.message);
       }
