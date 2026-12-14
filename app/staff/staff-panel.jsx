@@ -96,6 +96,7 @@ export default function StaffPanel({ role }) {
   const riderOffersRef = useRef([]);
   const notifiedIds = useRef(new Set());
   const handledNativeActions = useRef(new Set());
+  const shiftActionVersion = useRef(0);
   const isNativeApp = Capacitor.isNativePlatform();
   const isKitchen = role === "kitchen";
   const expectedRole = isKitchen ? "kitchen" : "rider";
@@ -463,8 +464,9 @@ export default function StaffPanel({ role }) {
   useEffect(() => {
     if (isKitchen || session?.user.app_metadata?.role !== "rider") return undefined;
     let active = true;
+    const requestVersion = shiftActionVersion.current;
     api("/api/rider/presence").then(async (presence) => {
-      if (!active) return;
+      if (!active || requestVersion !== shiftActionVersion.current) return;
       if (!presence.online) {
         setShiftActive(false);
         return;
@@ -476,18 +478,19 @@ export default function StaffPanel({ role }) {
       let nativeLocationMessage = "";
       if (isNativeApp && presence.location) {
         try {
-          if (!active) return;
+          if (!active || requestVersion !== shiftActionVersion.current) return;
           lastKnownCoordinates.current = presence.location;
           await startNativeRiderTracking(presence.location);
-          if (!active) return;
+          if (!active || requestVersion !== shiftActionVersion.current) return;
         } catch (error) {
           nativeLocationMessage = `Background location was not restored: ${error.message}`;
         }
       }
+      if (!active || requestVersion !== shiftActionVersion.current) return;
       if (navigator.geolocation && !nativeLocationActive.current) watchRiderPresence();
       setMessage(nativeLocationMessage || "Your online shift was restored. Rider availability will stay fresh while location sharing is active.");
     }).catch((error) => {
-      if (active) setMessage(error.message);
+      if (active && requestVersion === shiftActionVersion.current) setMessage(error.message);
     });
     return () => { active = false; };
   }, [session, isKitchen]);
@@ -632,8 +635,9 @@ export default function StaffPanel({ role }) {
   }
 
   async function startShift() {
+    shiftActionVersion.current += 1;
     setBusy(true);
-    setMessage("");
+    setMessage("Checking GPS and starting your shift…");
     const pushPromise = enablePushNotifications();
     const soundPromise = playAlert();
     let pushMessage = "";
@@ -653,8 +657,8 @@ export default function StaffPanel({ role }) {
       const position = await new Promise((resolve, reject) => {
         navigator.geolocation.getCurrentPosition(resolve, reject, {
           enableHighAccuracy: true,
-          timeout: 15000,
-          maximumAge: 0
+          timeout: 60000,
+          maximumAge: 30000
         });
       });
       const coordinates = coordinatesFrom(position);
@@ -682,13 +686,16 @@ export default function StaffPanel({ role }) {
         "You are online and sharing fresh location."
       ].filter(Boolean).join(" "));
     } catch (error) {
-      setMessage(error.message || "Could not start location sharing; allow location access and retry.");
+      setMessage(error.code === 3
+        ? "GPS took too long to get a location fix. Keep Location on, move to an open area, and try again."
+        : error.message || "Could not start location sharing; allow location access and retry.");
     } finally {
       setBusy(false);
     }
   }
 
   async function endShift() {
+    shiftActionVersion.current += 1;
     setBusy(true);
     if (shiftWatchId.current !== null) navigator.geolocation?.clearWatch(shiftWatchId.current);
     shiftWatchId.current = null;
@@ -1177,6 +1184,7 @@ export default function StaffPanel({ role }) {
           </header>
         </>
       )}
+      {message && <p role="status" className="portal-muted">{message}</p>}
       {isKitchen && kitchenTab === "orders" && isAuthorized && pendingKitchenOrders.length > 0 && (
         <aside className="kitchen-order-alert" role="alert" aria-live="assertive">
           <strong>{pendingKitchenOrders.some((order) => order.status === "placed")
@@ -1455,7 +1463,6 @@ export default function StaffPanel({ role }) {
           {isKitchen && kitchenTab === "reviews" && <StaffReviews accessToken={session.access_token} />}
         </>
       )}
-      {message && <p role="status" className="portal-muted">{message}</p>}
     </main>
   );
 }
