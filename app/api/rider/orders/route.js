@@ -59,7 +59,7 @@ export async function GET(request) {
     const supabase = getSupabaseAdmin();
     const { data: orders, error } = await supabase
       .from("orders")
-      .select("id,order_number,customer_name,delivery_address,delivery_latitude,delivery_longitude,total_inr,status,workflow_status,created_at")
+      .select("id,order_number,customer_name,delivery_address,delivery_latitude,delivery_longitude,total_inr,payment_method,status,workflow_status,created_at")
       .eq("assigned_rider_id", access.user.id)
       .in("workflow_status", ["accepted", "preparing", "ready", "picked_up", "out_for_delivery"])
       .order("created_at", { ascending: true })
@@ -88,7 +88,7 @@ export async function GET(request) {
     if (offerOrderIds.length) {
       const { data: offerOrders, error: offerOrderError } = await supabase
         .from("orders")
-        .select("id,order_number,customer_name,delivery_address,total_inr")
+        .select("id,order_number,customer_name,delivery_address,total_inr,payment_method")
         .in("id", offerOrderIds)
         .in("workflow_status", ["accepted", "preparing", "ready"]);
       if (offerOrderError) throw offerOrderError;
@@ -125,6 +125,7 @@ export async function GET(request) {
         delivery_latitude: order.delivery_latitude,
         delivery_longitude: order.delivery_longitude,
         total_inr: order.total_inr,
+        payment_method: order.payment_method,
         status: workflowStatus(order),
         queuedBehindDelivery: hasDeliveryInProgress &&
           workflowStatus(order) !== "out_for_delivery" &&
@@ -151,7 +152,8 @@ export async function GET(request) {
             order_number: order.order_number,
             customer_first_name: firstName(order.customer_name),
             delivery_address: order.delivery_address,
-            total_inr: order.total_inr
+            total_inr: order.total_inr,
+            payment_method: order.payment_method
           }
         }] : [];
       }),

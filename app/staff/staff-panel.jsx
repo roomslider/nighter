@@ -11,6 +11,7 @@ import OrderChat from "../chat/order-chat";
 import StaffReviews from "../reviews/staff-reviews";
 import PasswordLogin from "../auth/password-login";
 import toggleStyles from "./pixel-toggle.module.css";
+import riderStyles from "./rider-panel.module.css";
 
 const KITCHEN_NEXT = {
   accepted: "preparing",
@@ -103,6 +104,8 @@ export default function StaffPanel({ role }) {
   const shiftActionVersion = useRef(0);
   const isNativeApp = Capacitor.isNativePlatform();
   const isKitchen = role === "kitchen";
+  const riderLocationPermissionsReady = !isNativeApp ||
+    (nativePermissions?.locationWhenInUse === true && nativePermissions?.locationAlways === true);
   const expectedRole = isKitchen ? "kitchen" : "rider";
   const orderEndpoint = isKitchen ? "/api/kitchen/orders" : "/api/rider/orders";
 
@@ -485,12 +488,14 @@ export default function StaffPanel({ role }) {
 
   useEffect(() => {
     if (isKitchen || session?.user.app_metadata?.role !== "rider") return undefined;
+    if (!riderLocationPermissionsReady) return undefined;
     let active = true;
     const requestVersion = shiftActionVersion.current;
     api("/api/rider/presence").then(async (presence) => {
       if (!active || requestVersion !== shiftActionVersion.current) return;
       if (!presence.online) {
         setShiftActive(false);
+        void startShift({ enableAlerts: false });
         return;
       }
       setShiftActive(true);
@@ -510,12 +515,12 @@ export default function StaffPanel({ role }) {
       }
       if (!active || requestVersion !== shiftActionVersion.current) return;
       if (navigator.geolocation && !nativeLocationActive.current) watchRiderPresence();
-      setMessage(nativeLocationMessage || "Your shift was restored. Delivery offers arrive while you are signed in, even if location sharing is off.");
+      setMessage(nativeLocationMessage || "Your shift was restored. Location sharing is active.");
     }).catch((error) => {
       if (active && requestVersion === shiftActionVersion.current) setMessage(error.message);
     });
     return () => { active = false; };
-  }, [session, isKitchen]);
+  }, [session, isKitchen, riderLocationPermissionsReady]);
 
   useEffect(() => {
     if (session?.user.app_metadata?.role !== expectedRole &&
@@ -682,19 +687,22 @@ export default function StaffPanel({ role }) {
     }
   }
 
-  async function startShift() {
+  async function startShift({ enableAlerts = true } = {}) {
     shiftActionVersion.current += 1;
     setBusy(true);
     setMessage("Checking GPS and starting your shift…");
-    const pushPromise = enablePushNotifications();
-    const soundPromise = playAlert();
     let pushMessage = "";
-    try {
-      pushMessage = await pushPromise;
-    } catch (error) {
-      pushMessage = error.message || "Push notifications could not be enabled.";
+    let soundAvailable = true;
+    if (enableAlerts) {
+      const pushPromise = enablePushNotifications();
+      const soundPromise = playAlert();
+      try {
+        pushMessage = await pushPromise;
+      } catch (error) {
+        pushMessage = error.message || "Push notifications could not be enabled.";
+      }
+      soundAvailable = await soundPromise;
     }
-    const soundAvailable = await soundPromise;
 
     if (!navigator.geolocation) {
       setMessage("Location is unavailable; allow device location to start a rider shift.");
@@ -1050,7 +1058,7 @@ export default function StaffPanel({ role }) {
   }
 
   const isAuthorized = session?.user.app_metadata?.role === expectedRole || adminPreview;
-  const pageTitle = cookAppMode ? "Cook" : nightRiderMode ? "Night Rider" : isKitchen ? "Nighters kitchen" : "nightriders";
+  const pageTitle = cookAppMode ? "Cook" : nightRiderMode ? "Night Rider" : isKitchen ? "Nighters kitchen" : "Rider dashboard";
   const riderEarnings = riderHistory.reduce((total, order) => total + (order.earning_inr || 0), 0);
   const unpaidRiderEarnings = riderHistory.reduce((total, order) =>
     total + (order.payout_status === "paid" ? 0 : order.earning_inr || 0), 0);
@@ -1074,7 +1082,7 @@ export default function StaffPanel({ role }) {
 
   if (isNativeApp && session && isAuthorized && !adminPreview && nextNativePermission) {
     return (
-      <main className="portal">
+      <main className={`portal ${!isKitchen ? riderStyles.page : ""}`}>
         <section className="portal-card">
           <h1>{pageTitle} · Android setup</h1>
           <p>Complete each required permission in order to open the staff panel. Android and device manufacturers may still restrict alerts or background work.</p>
@@ -1109,7 +1117,7 @@ export default function StaffPanel({ role }) {
   }
 
   return (
-    <main className="portal">
+    <main className={`portal ${!isKitchen ? riderStyles.page : ""}`}>
       {isNativeApp && nativeAlertId && isAuthorized && !adminPreview && (
         <section className="native-alert-screen" role="dialog" aria-modal="true" aria-labelledby="native-alert-title">
           <div className="native-alert-card">
@@ -1191,18 +1199,35 @@ export default function StaffPanel({ role }) {
                   {busy ? "Enabling…" : "Enable alerts"}
                 </button>
               )}
-              <button type="button" className="rider-sign-out" onClick={signOut}>Sign out</button>
+              <button
+                type="button"
+                className={`rider-sign-out ${riderStyles.signOutButton}`}
+                onClick={signOut}
+              >
+                Sign out
+              </button>
             </section>
           )}
         </header>
       ) : (
         <>
-          <header className="portal-kitchen-header">
-            <h1>{pageTitle}</h1>
+          <header className={`portal-kitchen-header ${riderStyles.header}`}>
+            <div className={riderStyles.title}>
+              <p>DELIVERIES · OFFERS · EARNINGS</p>
+              <h1>{pageTitle}</h1>
+            </div>
             {isAuthorized && !adminPreview && (
-              <section className="portal-card kitchen-presence rider-presence">
-                <span>{busy ? "Updating location…" : shiftActive ? "Location sharing on" : "Location sharing off"}</span>
-                <label className={toggleStyles.switchLabel}>
+              <section className={`portal-card kitchen-presence rider-presence ${riderStyles.shiftCard}`}>
+                <div className={riderStyles.shiftStatus}>
+                  <span className={`${riderStyles.shiftBadge} ${shiftActive ? riderStyles.shiftOn : riderStyles.shiftOff}`}>
+                    <span aria-hidden="true" />
+                    {busy ? "Updating location…" : shiftActive ? "Shift active" : "Shift offline"}
+                  </span>
+                  <p>{shiftActive
+                    ? "Your live location is shared while you are on shift."
+                    : "Turn on your shift to share location. Offers can still arrive while signed in."}</p>
+                </div>
+                <label className={`${toggleStyles.switchLabel} ${riderStyles.shiftSwitch}`}>
                   <input
                     type="checkbox"
                     className={toggleStyles.switchCheckbox}
@@ -1244,14 +1269,15 @@ export default function StaffPanel({ role }) {
                     </span>
                   </span>
                 </label>
-                <small>Delivery offers arrive while you are signed in, even if location sharing is off.</small>
-                {!riderPushEnabled && (
-                  <button type="button" className="rider-sign-out" disabled={busy} onClick={enableRiderAlerts}>
-                    {busy ? "Enabling…" : "Enable delivery alerts"}
-                  </button>
-                )}
-                {installPrompt && <button type="button" className="rider-sign-out" onClick={installApp}>Install app</button>}
-                <button type="button" className="rider-sign-out" onClick={signOut}>Sign out</button>
+                <div className={riderStyles.shiftActions}>
+                  {!riderPushEnabled && (
+                    <button type="button" className="rider-sign-out" disabled={busy} onClick={enableRiderAlerts}>
+                      {busy ? "Enabling…" : "Enable delivery alerts"}
+                    </button>
+                  )}
+                  {installPrompt && <button type="button" className="rider-sign-out" onClick={installApp}>Install app</button>}
+                  <button type="button" className="rider-sign-out" onClick={signOut}>Sign out</button>
+                </div>
               </section>
             )}
           </header>
@@ -1314,15 +1340,26 @@ export default function StaffPanel({ role }) {
               <p className="portal-muted">Live totals · final daily settlement is recorded by admin at night.</p>
             </section>
           )}
-          {!isKitchen && offers.length > 0 && (
-            <section className="portal-list">
-              <h2>Delivery offers</h2>
-              {offers.map((offer) => (
-                <article className="portal-card" key={offer.id}>
-                  <h3>{offer.order.order_number} · {Math.max(0, Math.ceil((new Date(offer.expires_at).getTime() - clock) / 1000))}s left</h3>
+          {!isKitchen && (
+            <section className={`portal-list ${riderStyles.offerList}`} aria-label="Delivery offers">
+              <header className={riderStyles.sectionHeader}>
+                <div>
+                  <h2>Delivery offers</h2>
+                  <p>Offers expire when the countdown ends.</p>
+                </div>
+                <span className={riderStyles.countBadge}>{offers.length}</span>
+              </header>
+              {offers.length ? offers.map((offer) => (
+                <article className={`portal-card ${riderStyles.offerCard}`} key={offer.id}>
+                  <header className={riderStyles.offerHeading}>
+                    <h3>{offer.order.order_number}</h3>
+                    <span>{Math.max(0, Math.ceil((new Date(offer.expires_at).getTime() - clock) / 1000))}s left</span>
+                  </header>
                   <p><strong>{offer.order.customer_first_name}</strong></p>
                   <p>{offer.order.delivery_address}</p>
-                  <p className="rider-cod-amount">COD ₹{offer.order.total_inr}</p>
+                  <p className="rider-cod-amount">
+                    {offer.order.payment_method === "cod" ? "Cash to collect" : "Order total"} · ₹{offer.order.total_inr}
+                  </p>
                   {!adminPreview && <div className="portal-form">
                     <button disabled={busy || new Date(offer.expires_at).getTime() <= clock} onClick={() => respondToOffer(offer, "accept")}>Accept offer</button>
                     <label>
@@ -1341,7 +1378,7 @@ export default function StaffPanel({ role }) {
                     <button disabled={busy || !riderRejectionReasons[offer.id]} onClick={() => respondToOffer(offer, "decline")}>Decline</button>
                   </div>}
                 </article>
-              ))}
+              )) : <p className={riderStyles.emptyState}>No new offers right now. Keep the app open while your shift is active.</p>}
             </section>
           )}
           {adminPreview && (
@@ -1436,12 +1473,25 @@ export default function StaffPanel({ role }) {
               })}
             </section>
           ) : null) : (
-            <section className="portal-list">
+            <section className={`portal-list ${riderStyles.deliveryList}`} aria-label="My deliveries">
+              <header className={riderStyles.sectionHeader}>
+                <div>
+                  <h2>My deliveries</h2>
+                  <p>Assigned orders and delivery steps</p>
+                </div>
+                <span className={riderStyles.countBadge}>{orders.length}</span>
+              </header>
               {orders.length ? orders.map((order) => (
-                <article className="portal-card" key={order.id}>
-                  <h2>{order.queuedBehindDelivery
-                    ? `${order.order_number} · next delivery`
-                    : `${order.order_number} · ${order.status.replaceAll("_", " ")}`}</h2>
+                <article className={`portal-card ${riderStyles.deliveryCard}`} key={order.id}>
+                  <header className={riderStyles.deliveryHeading}>
+                    <div>
+                      <p>ORDER</p>
+                      <h3>{order.order_number}</h3>
+                    </div>
+                    <span className={order.queuedBehindDelivery ? riderStyles.queuedBadge : riderStyles.statusBadge}>
+                      {order.queuedBehindDelivery ? "Next delivery" : order.status.replaceAll("_", " ")}
+                    </span>
+                  </header>
                   {order.queuedBehindDelivery && (
                     <p className="portal-muted">
                       Finish your current delivery first. Then return to the kitchen to pick this up.
@@ -1449,7 +1499,9 @@ export default function StaffPanel({ role }) {
                   )}
                   <p><strong>{order.customer_first_name}</strong></p>
                   <p>{order.delivery_address}</p>
-                  <p className="rider-cod-amount">COD ₹{order.total_inr}</p>
+                  <p className="rider-cod-amount">
+                    {order.payment_method === "cod" ? "Cash to collect" : "Order total"} · ₹{order.total_inr}
+                  </p>
                   {adminPreview && order.assigned_rider_id && (
                     <p className="portal-muted">
                       Assigned rider: {managedRiders.find((rider) => rider.id === order.assigned_rider_id)?.email || "Rider account"}
@@ -1570,22 +1622,42 @@ export default function StaffPanel({ role }) {
                     </div>
                   )}
                 </article>
-              )) : <p className="portal-muted">No assigned orders right now.</p>}
+              )) : <p className={riderStyles.emptyState}>No assigned deliveries right now. New offers will appear here.</p>}
             </section>
           )}
           {!isKitchen && (
-            <section className="portal-list">
-              <h2>Earnings and delivery history</h2>
-              <p className="portal-muted">Earned: ₹{riderEarnings} · Awaiting admin payout: ₹{unpaidRiderEarnings}</p>
-              {riderHistory.length ? riderHistory.map((order) => (
-                <article className="portal-card" key={order.id}>
-                  <strong>{order.order_number}</strong>
-                  <p className="portal-muted">
-                    {new Date(order.created_at).toLocaleDateString()} · ₹{order.earning_inr ?? "—"} ·
-                    {order.payout_status === "paid" ? " Paid" : order.earning_inr === null ? " Not tracked" : " Pending payout"}
-                  </p>
+            <section className={`portal-list ${riderStyles.historyList}`} aria-label="Rider earnings and delivery history">
+              <header className={riderStyles.sectionHeader}>
+                <div>
+                  <h2>Earnings &amp; history</h2>
+                  <p>Delivered orders and payout status</p>
+                </div>
+              </header>
+              <div className={riderStyles.earningStats}>
+                <article>
+                  <span>Total earned</span>
+                  <strong>₹{riderEarnings}</strong>
                 </article>
-              )) : <p className="portal-muted">Delivered orders will appear here after the history migration is applied.</p>}
+                <article>
+                  <span>Awaiting admin payout</span>
+                  <strong>₹{unpaidRiderEarnings}</strong>
+                </article>
+              </div>
+              {riderHistory.length ? riderHistory.map((order) => (
+                <article className={`portal-card ${riderStyles.historyCard}`} key={order.id}>
+                  <strong>{order.order_number}</strong>
+                  <span>{new Date(order.created_at).toLocaleDateString("en-IN", {
+                    day: "2-digit",
+                    month: "short",
+                    year: "numeric",
+                    timeZone: "Asia/Kolkata"
+                  })}</span>
+                  <strong>₹{order.earning_inr ?? "—"}</strong>
+                  <span className={order.payout_status === "paid" ? riderStyles.paidBadge : riderStyles.pendingBadge}>
+                    {order.payout_status === "paid" ? "Paid" : order.earning_inr === null ? "Not tracked" : "Pending payout"}
+                  </span>
+                </article>
+              )) : <p className={riderStyles.emptyState}>Completed deliveries will appear here.</p>}
             </section>
           )}
           {isKitchen && kitchenTab === "reviews" && <StaffReviews accessToken={session.access_token} />}
