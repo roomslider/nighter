@@ -91,7 +91,7 @@ public class RiderLocationService extends Service implements LocationListener {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Rider shift active")
             .setContentText("Sharing your location for delivery dispatch.")
             .setOngoing(true)

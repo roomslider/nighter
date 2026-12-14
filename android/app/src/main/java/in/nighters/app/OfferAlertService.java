@@ -6,8 +6,8 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
-import android.media.Ringtone;
 import android.media.RingtoneManager;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.content.Context;
 import android.media.AudioAttributes;
@@ -34,21 +34,13 @@ public class OfferAlertService extends Service {
     private static final String CHANNEL_ID = "staff_order_alerts";
     private static final String FALLBACK_CHANNEL_ID = "staff_alert_fallback";
     private static final int SERVICE_NOTIFICATION_ID = 8700;
-    private Ringtone ringtone;
+    private MediaPlayer alertPlayer;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable timeout = this::stopSelf;
-    private final Runnable ringRepeat = this::repeatRingtone;
     private final Runnable vibrationRepeat = this::repeatVibration;
     private Vibrator vibrator;
     private WindowManager windowManager;
     private View alertBubble;
-
-    private void repeatRingtone() {
-        if (ringtone != null) {
-            ringtone.play();
-            handler.postDelayed(ringRepeat, 5_000L);
-        }
-    }
 
     private void repeatVibration() {
         if (vibrator == null || !vibrator.hasVibrator()) return;
@@ -106,7 +98,7 @@ public class OfferAlertService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
         NotificationCompat.Builder notification = new NotificationCompat.Builder(context, FALLBACK_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title == null ? "Nighters staff alert" : title)
             .setContentText(body == null ? "Open the staff panel to respond." : body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
@@ -195,7 +187,7 @@ public class OfferAlertService extends Service {
         );
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title == null ? "Nighters staff alert" : title)
             .setContentText(body == null ? "Open the staff panel to respond." : body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
@@ -473,24 +465,37 @@ public class OfferAlertService extends Service {
         stopRingtone();
         vibrator = getSystemService(Vibrator.class);
         if (vibrator != null && vibrator.hasVibrator()) repeatVibration();
-        Uri sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-        ringtone = RingtoneManager.getRingtone(this, sound);
-        if (ringtone == null) return;
-        if (Build.VERSION.SDK_INT >= 28) ringtone.setLooping(true);
-        ringtone.play();
-        if (Build.VERSION.SDK_INT < 28) handler.postDelayed(ringRepeat, 5_000L);
+        try {
+            alertPlayer = MediaPlayer.create(
+                this,
+                R.raw.ring,
+                new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+                0
+            );
+            if (alertPlayer == null) {
+                android.util.Log.e("NightersPush", "Could not load the bundled staff alert ring.");
+                return;
+            }
+            alertPlayer.setLooping(true);
+            alertPlayer.start();
+        } catch (RuntimeException error) {
+            android.util.Log.e("NightersPush", "Could not play the bundled staff alert ring.", error);
+        }
     }
 
     private void stopRingtone() {
-        handler.removeCallbacks(ringRepeat);
         handler.removeCallbacks(vibrationRepeat);
         if (vibrator != null) {
             vibrator.cancel();
             vibrator = null;
         }
-        if (ringtone != null) {
-            ringtone.stop();
-            ringtone = null;
+        if (alertPlayer != null) {
+            if (alertPlayer.isPlaying()) alertPlayer.stop();
+            alertPlayer.release();
+            alertPlayer = null;
         }
     }
 

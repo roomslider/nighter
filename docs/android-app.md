@@ -14,18 +14,17 @@ Android prompts users for notification permission. Device settings, Do Not Distu
 
 Admins can send an app push from the Admin page to registered customer devices, staff devices, or both. The recipient must have signed into the Android app and allowed notifications; delivery requires the server-side Firebase service account.
 
-## In-app APK updates
+## Play Store releases
 
-The app checks `public/android/latest.json`. To publish an update:
+The app does not download or install APK updates itself. Publish updates through Google Play:
 
-1. Increment `versionCode` and `versionName` in `android/app/build.gradle`.
-2. Build the signed APK with `cd android && ./gradlew assembleRelease`.
-3. Add the APK under a new versioned path in `public/android/releases/`, then update `latest.json` with that path, the SHA-256 digest, version, and `minimumUpdaterBuild`.
-4. Deploy the site so the app can download the release.
+1. Increment the version code/name for the app being released.
+2. Build its signed Android App Bundle (AAB) with `cd android && ./gradlew bundleNightersRelease`, `bundleCookRelease`, or `bundleRiderRelease`.
+3. Upload the matching AAB to its Google Play Console app and test it through an internal testing track before production.
 
-The release signing key and `android/app/keystore.properties` are local, ignored files. Keep an encrypted backup; every release must use the same key or Android will reject updates. Never commit either file. Android requires the user to allow installs from Nighters and confirm each update in its system installer; silent installs are not available to a normal app.
+The release signing key and `android/app/keystore.properties` are local, ignored files. Keep an encrypted backup and use the same Play app-signing/upload-key setup for future releases. Never commit either file. Google Play review may require declarations and approval for background location, overlays, and full-screen order alerts.
 
-Version 1.1 was a debug build. Moving from it to the release-signed app requires one uninstall/reinstall, then a new sign-in. Future updates install from inside the app.
+Existing APK test builds are installed outside Google Play and do not receive Play Store updates. Users should install the Play-distributed version from its testing or store link.
 
 ## Build and install
 
@@ -35,10 +34,10 @@ Use Node.js 20+, JDK 21, and Android SDK Platform 35:
 npm ci
 npm run android:sync
 cd android
-./gradlew assembleRelease
+./gradlew bundleNightersRelease
 ```
 
-The signed release APK is written to `android/app/build/outputs/apk/release/app-release.apk`. Debug builds remain available with `./gradlew assembleDebug`. The native shell needs network access to load the live site.
+The signed bundle is written under `android/app/build/outputs/bundle/`. Debug APKs remain available for local testing. The native shell needs network access to load the live site.
 
 ## Staff permissions and behavior
 
