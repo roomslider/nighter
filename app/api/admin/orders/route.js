@@ -97,9 +97,6 @@ export async function GET(request) {
 export async function PATCH(request) {
   const access = await requireAdmin(request);
   if (access.response) return access.response;
-  return jsonError("Admin order access is view-only. Order actions are disabled.", 403);
-  /* Kept below for legacy migration reference; all operational settlement actions
-     now use the daily Hisaab endpoint and cannot mutate an individual order. */
   const input = await readJson(request);
   if (typeof input?.orderId !== "string") return jsonError("Order ID is required.", 400);
 
@@ -355,13 +352,17 @@ export async function PATCH(request) {
     return Response.json({ order, dispatch });
   }
 
-  if (typeof input.status !== "string" || !Object.hasOwn(ORDER_TRANSITIONS, input.status) ||
-      ["pending_payment", "placed"].includes(input.status)) {
+  if (typeof input.status !== "string" ||
+      !["accepted", "rejected", "preparing", "ready"].includes(input.status)) {
     return jsonError("Order status is invalid.", 400);
   }
   const rejectionReason = typeof input.rejectionReason === "string" ? input.rejectionReason.trim().slice(0, 300) : "";
   if (input.status === "rejected" && rejectionReason.length < 3) {
     return jsonError("Enter a rejection reason.", 400);
+  }
+  const prepMinutes = Number(input.prepMinutes);
+  if (input.status === "accepted" && ![5, 10, 15, 17].includes(prepMinutes)) {
+    return jsonError("Choose a preparation estimate of 5, 10, 15, or 17 minutes.", 400);
   }
 
   const { data: current, error: currentError } = await supabase
@@ -383,19 +384,17 @@ export async function PATCH(request) {
   let note = typeof input.note === "string" ? input.note.trim().slice(0, 300) : "";
   if (input.status === "rejected") {
     fields.rejection_reason = rejectionReason;
+    fields.refund_status = current.payment_status === "paid" ? "pending" : "none";
+    fields.assigned_rider_id = null;
     note = rejectionReason;
   }
-  if (["rejected", "cancelled"].includes(input.status)) {
-    fields.assigned_rider_id = null;
-    if (current.payment_status === "paid") fields.refund_status = "pending";
+  if (input.status === "accepted") {
+    fields.estimated_ready_at = new Date(Date.now() + prepMinutes * 60_000).toISOString();
+    fields.preparation_alerted_at = null;
+    note = `Admin accepted; estimated preparation time ${prepMinutes} minutes.`;
   }
-  if (input.status === "delivered") {
-    if (current.assigned_rider_id) {
-      fields.rider_earning_inr = RIDER_EARNING_INR;
-      fields.rider_payout_status = "pending";
-    }
-    if (!note) note = "Admin marked delivery complete.";
-  }
+  if (input.status === "preparing") note = "Admin updated order to preparing.";
+  if (input.status === "ready") note = "Admin marked the order ready for pickup.";
   let order;
   try {
     order = await updateOrderWorkflow(supabase, current, input.status, { fields, note });
@@ -438,7 +437,8 @@ export async function PATCH(request) {
     supabase,
     current.customer_id,
     current.order_number,
-    input.status
+    input.status,
+    input.status === "accepted" ? { prepMinutes } : undefined
   );
   return Response.json({
     order,

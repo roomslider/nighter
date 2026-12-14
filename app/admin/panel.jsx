@@ -98,6 +98,7 @@ export default function AdminPanel() {
   const [historyOrders, setHistoryOrders] = useState([]);
   const [historyHasMore, setHistoryHasMore] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [orderActionId, setOrderActionId] = useState("");
   const [menu, setMenu] = useState([]);
   const [coupons, setCoupons] = useState([]);
   const [minimumOrderTotalInr, setMinimumOrderTotalInr] = useState("99");
@@ -603,6 +604,7 @@ export default function AdminPanel() {
   }
 
   async function assignRider(order, riderId) {
+    setOrderActionId(order.id);
     try {
       await api("/api/admin/orders", {
         method: "PATCH",
@@ -614,6 +616,36 @@ export default function AdminPanel() {
         : "Auto-assign enabled. The nearest available rider will receive an offer.");
     } catch (error) {
       setMessage(error.message);
+    } finally {
+      setOrderActionId("");
+    }
+  }
+
+  async function updateOrderStatus(order, status) {
+    const body = { orderId: order.id, status };
+    if (status === "accepted") {
+      const value = window.prompt("Estimated preparation time in minutes (5, 10, 15, or 17):", "15");
+      if (value === null) return;
+      body.prepMinutes = Number(value);
+    }
+    if (status === "rejected") {
+      const rejectionReason = window.prompt("Why is the kitchen rejecting this order?");
+      if (!rejectionReason?.trim()) return;
+      body.rejectionReason = rejectionReason.trim();
+    }
+
+    setOrderActionId(order.id);
+    try {
+      await api("/api/admin/orders", {
+        method: "PATCH",
+        body: JSON.stringify(body)
+      });
+      await loadAdminData();
+      setMessage(`Order ${order.order_number} updated to ${status.replaceAll("_", " ")}.`);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setOrderActionId("");
     }
   }
 
@@ -804,7 +836,7 @@ export default function AdminPanel() {
         {["accepted", "preparing", "ready"].includes(order.status) && !order.assigned_rider_id &&
           <p className="portal-error">No rider has accepted yet. Offers retry automatically and admins are alerted after a timeout or when no rider is available.</p>}
         {order.status === "out_for_delivery" && order.deliveryOtp &&
-          <p className="portal-success">Delivery OTP · <strong>{order.deliveryOtp}</strong></p>}
+          <p className="portal-success">Delivery for <strong>{order.customer_name}</strong> · OTP · <strong>{order.deliveryOtp}</strong></p>}
         <p>{order.delivery_address}</p>
         <p className="portal-muted">{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</p>
         {order.coupon_code && <p className="portal-success">Coupon {order.coupon_code} · discount ₹{order.discount_inr}</p>}
@@ -831,7 +863,49 @@ export default function AdminPanel() {
         <p>Kitchen settlement: {order.kitchen_settlement_status === "settled"
           ? `Settled${order.kitchen_settled_at ? ` · ${new Date(order.kitchen_settled_at).toLocaleString()}` : ""}`
           : order.kitchen_settlement_status === "pending" ? "Pending" : "Not recorded (legacy order)"}</p>
-        <p className="portal-muted">Admin order access is read-only.</p>
+        {!isHistory && ["placed", "accepted", "preparing"].includes(order.status) && (
+          <div className="admin-order-actions">
+            {order.status === "placed" && (
+              <>
+                <button disabled={orderActionId === order.id} onClick={() => updateOrderStatus(order, "accepted")}>
+                  Accept order
+                </button>
+                <button className="admin-button-secondary" disabled={orderActionId === order.id} onClick={() => updateOrderStatus(order, "rejected")}>
+                  Reject order
+                </button>
+              </>
+            )}
+            {order.status === "accepted" && (
+              <button disabled={orderActionId === order.id} onClick={() => updateOrderStatus(order, "preparing")}>
+                Start preparing
+              </button>
+            )}
+            {order.status === "preparing" && (
+              <button disabled={orderActionId === order.id} onClick={() => updateOrderStatus(order, "ready")}>
+                Mark ready
+              </button>
+            )}
+          </div>
+        )}
+        {!isHistory && ["accepted", "preparing", "ready"].includes(order.status) && (
+          <label className="admin-order-status-control admin-rider-assignment">
+            Rider assignment
+            <select
+              value={order.pending_rider_id || order.assigned_rider_id || ""}
+              disabled={orderActionId === order.id}
+              onChange={(event) => assignRider(order, event.target.value)}
+            >
+              <option value="">Auto-assign nearest available rider</option>
+              {staff.filter((member) => member.role === "rider" &&
+                (member.online || member.id === order.pending_rider_id || member.id === order.assigned_rider_id)
+              ).map((rider) => (
+                <option key={rider.id} value={rider.id}>
+                  {rider.email}{rider.online ? " · online" : " · currently assigned"}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </article>
     );
   }
@@ -1194,7 +1268,7 @@ export default function AdminPanel() {
             </header>
             <div className="admin-section-content">
               <div className="portal-row admin-readonly-links">
-                <a className="portal-button-link" href="/kitchen?adminView=1">Open kitchen · read-only</a>
+                <a className="portal-button-link" href="#admin-orders">Manage kitchen orders</a>
                 <a className="portal-button-link" href="/rider?adminView=1">Open rider view · read-only</a>
               </div>
               {liveMap.customers.length || liveMap.riders.length ? (

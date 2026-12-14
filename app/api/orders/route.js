@@ -231,14 +231,12 @@ export async function POST(request) {
 
   const number = orderNumber();
   const id = randomUUID();
-  let deliveryOtp = null;
-  if (paymentMethod === "cod") {
-    try {
-      deliveryOtp = createDeliveryOtp(id);
-    } catch (error) {
-      console.error("Could not configure delivery verification:", error.message);
-      return jsonError("Delivery verification is not configured.", 503);
-    }
+  let deliveryOtp;
+  try {
+    deliveryOtp = createDeliveryOtp(id);
+  } catch (error) {
+    console.error("Could not configure delivery verification:", error.message);
+    return jsonError("Delivery verification is not configured.", 503);
   }
   let razorpayOrder = null;
   if (paymentMethod === "razorpay") {
