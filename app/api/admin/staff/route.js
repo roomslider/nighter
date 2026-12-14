@@ -42,13 +42,33 @@ export async function GET(request) {
       .filter((user) => user.app_metadata?.role === "rider")
       .map((user) => user.id);
     let presenceById = new Map();
+    const ridersWithActiveOrders = new Set();
+    const ridersWithActiveOffers = new Set();
     if (riderIds.length) {
-      const { data: presence, error: presenceError } = await supabase
-        .from("rider_presence")
-        .select("rider_id,online,updated_at")
-        .in("rider_id", riderIds);
-      if (presenceError) throw presenceError;
-      presenceById = new Map((presence || []).map((row) => [row.rider_id, row]));
+      const [presenceResult, orderResult, offerResult] = await Promise.all([
+        supabase.from("rider_presence")
+          .select("rider_id,online,updated_at")
+          .in("rider_id", riderIds),
+        supabase.from("orders")
+          .select("assigned_rider_id")
+          .in("assigned_rider_id", riderIds)
+          .in("workflow_status", ["accepted", "preparing", "ready", "picked_up", "out_for_delivery"]),
+        supabase.from("rider_order_offers")
+          .select("rider_id")
+          .in("rider_id", riderIds)
+          .eq("state", "offered")
+          .gt("expires_at", new Date().toISOString())
+      ]);
+      if (presenceResult.error || orderResult.error || offerResult.error) {
+        throw presenceResult.error || orderResult.error || offerResult.error;
+      }
+      presenceById = new Map((presenceResult.data || []).map((row) => [row.rider_id, row]));
+      for (const order of orderResult.data || []) {
+        ridersWithActiveOrders.add(order.assigned_rider_id);
+      }
+      for (const offer of offerResult.data || []) {
+        ridersWithActiveOffers.add(offer.rider_id);
+      }
     }
     const staff = data.users
       .filter((user) => STAFF_ROLES.has(user.app_metadata?.role))
@@ -58,7 +78,11 @@ export async function GET(request) {
         role: user.app_metadata.role,
         ...(user.app_metadata.role === "rider" ? {
           online: Boolean(presenceById.get(user.id)?.online) &&
-            Date.now() - new Date(presenceById.get(user.id)?.updated_at || 0).getTime() < 120000
+            Date.now() - new Date(presenceById.get(user.id)?.updated_at || 0).getTime() < 120000,
+          available: Boolean(presenceById.get(user.id)?.online) &&
+            Date.now() - new Date(presenceById.get(user.id)?.updated_at || 0).getTime() < 120000 &&
+            !ridersWithActiveOrders.has(user.id) &&
+            !ridersWithActiveOffers.has(user.id)
         } : {})
       }));
     return Response.json({ staff });

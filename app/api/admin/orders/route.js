@@ -353,7 +353,7 @@ export async function PATCH(request) {
   }
 
   if (typeof input.status !== "string" ||
-      !["accepted", "rejected", "preparing", "ready"].includes(input.status)) {
+      !["accepted", "rejected", "preparing", "ready", "picked_up", "out_for_delivery", "delivered"].includes(input.status)) {
     return jsonError("Order status is invalid.", 400);
   }
   const rejectionReason = typeof input.rejectionReason === "string" ? input.rejectionReason.trim().slice(0, 300) : "";
@@ -367,7 +367,7 @@ export async function PATCH(request) {
 
   const { data: current, error: currentError } = await supabase
     .from("orders")
-    .select("id,order_number,customer_id,status,workflow_status,payment_status,assigned_rider_id")
+    .select("id,order_number,customer_id,status,workflow_status,payment_status,payment_method,cod_cash_status,assigned_rider_id")
     .eq("id", input.orderId)
     .maybeSingle();
   if (currentError) {
@@ -378,6 +378,16 @@ export async function PATCH(request) {
   const currentStatus = workflowStatus(current);
   if (!canTransition(currentStatus, input.status)) {
     return jsonError(`An order cannot move from ${currentStatus} to ${input.status}.`, 409);
+  }
+  const isRiderTransition = ["picked_up", "out_for_delivery", "delivered"].includes(input.status);
+  if (isRiderTransition && !current.assigned_rider_id) {
+    return jsonError("Assign a rider before changing delivery status.", 409);
+  }
+  const overrideReason = typeof input.overrideReason === "string"
+    ? input.overrideReason.trim().slice(0, 300)
+    : "";
+  if (input.status === "delivered" && (input.adminOverride !== true || overrideReason.length < 3)) {
+    return jsonError("Enter a reason for the admin delivery override.", 400);
   }
 
   const fields = {};
@@ -395,6 +405,18 @@ export async function PATCH(request) {
   }
   if (input.status === "preparing") note = "Admin updated order to preparing.";
   if (input.status === "ready") note = "Admin marked the order ready for pickup.";
+  if (input.status === "picked_up") note = "Admin confirmed the order was picked up by its assigned rider.";
+  if (input.status === "out_for_delivery") note = "Admin started delivery for the assigned rider.";
+  if (input.status === "delivered") {
+    fields.delivery_otp_override_reason = overrideReason;
+    fields.delivery_otp_override_by = access.user.id;
+    if (current.payment_method === "cod" && input.cashReceived === true) {
+      fields.cod_cash_status = "received_by_rider";
+    }
+    fields.rider_earning_inr = RIDER_EARNING_INR;
+    fields.rider_payout_status = "pending";
+    note = `Admin completed delivery without rider OTP/GPS verification: ${overrideReason}`;
+  }
   let order;
   try {
     order = await updateOrderWorkflow(supabase, current, input.status, { fields, note });
@@ -430,6 +452,33 @@ export async function PATCH(request) {
       }
     } catch (dispatchError) {
       console.error("Could not start rider dispatch:", dispatchError.message);
+      dispatch = { status: "queued" };
+    }
+  }
+  if (input.status === "delivered") {
+    try {
+      const { data: queuedOffers, error: queueError } = await supabase.rpc("process_rider_dispatch_queue");
+      if (queueError) throw queueError;
+      dispatch = { status: "processed" };
+      await Promise.all((queuedOffers || []).map(async (offer) => {
+        try {
+          await sendStaffPush(supabase, [offer.riderId], {
+            title: "New delivery offer",
+            body: `Order ${offer.orderNumber} · accept within 2 minutes`,
+            url: "/rider",
+            tag: `rider-offer-${offer.offerId}`,
+            role: "rider",
+            type: "rider_offer",
+            offerId: offer.offerId,
+            orderId: offer.orderId,
+            expiresAt: offer.expiresAt
+          });
+        } catch (pushError) {
+          console.error("Could not notify a rider about the next queued order:", pushError.message);
+        }
+      }));
+    } catch (dispatchError) {
+      console.error("Could not dispatch queued orders after admin completion:", dispatchError.message);
       dispatch = { status: "queued" };
     }
   }

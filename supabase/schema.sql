@@ -461,17 +461,19 @@ begin
         select 1 from public.rider_order_offers x
         where x.rider_id = p.rider_id and x.state = 'offered' and x.expires_at > now()
       )
-      and not exists (
+    order by
+      exists (
         select 1 from public.rider_order_offers x
-        where x.order_id = p_order_id and x.rider_id = p.rider_id
-          and x.state in ('declined', 'timed_out')
-      )
-    order by case when v_order.delivery_latitude is not null and v_order.delivery_longitude is not null then
-      6371 * 2 * asin(sqrt(
-        power(sin(radians(p.latitude - v_order.delivery_latitude) / 2), 2) +
-        cos(radians(v_order.delivery_latitude)) * cos(radians(p.latitude)) *
-        power(sin(radians(p.longitude - v_order.delivery_longitude) / 2), 2)
-      )) else 0 end,
+        where x.order_id = p_order_id and x.rider_id = p.rider_id and x.state = 'declined'
+      ),
+      (select count(*) from public.rider_order_offers x
+        where x.order_id = p_order_id and x.rider_id = p.rider_id),
+      case when v_order.delivery_latitude is not null and v_order.delivery_longitude is not null then
+        6371 * 2 * asin(sqrt(
+          power(sin(radians(p.latitude - v_order.delivery_latitude) / 2), 2) +
+          cos(radians(v_order.delivery_latitude)) * cos(radians(p.latitude)) *
+          power(sin(radians(p.longitude - v_order.delivery_longitude) / 2), 2)
+        )) else 0 end,
       p.updated_at desc
     limit 1 for update of p skip locked;
 

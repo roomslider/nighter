@@ -285,8 +285,8 @@ button, input, textarea, select { font: inherit; }
 .admin-open-status.is-closed { border-color: #713c46; background: #28151a; color: #ffc4cb; }
 .admin-live-map-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; color: var(--muted); font-size: 13px; }
 .admin-readonly-links { justify-content: flex-start; margin-bottom: 12px; }
-.admin-readonly-banner { border-color: #73512c; background: #20180f; }
-.admin-readonly-banner p { margin: 4px 0; color: var(--muted); }
+.admin-control-banner { border-color: #73512c; background: #20180f; }
+.admin-control-banner p { margin: 4px 0; color: var(--muted); }
 .admin-settings-extra { margin: 14px 0; }
 .admin-settings-extra > .admin-section-content { margin: 10px; }
 .admin-panel .portal-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }

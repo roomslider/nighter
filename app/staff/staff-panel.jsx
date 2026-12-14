@@ -61,6 +61,7 @@ export default function StaffPanel({ role }) {
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [orders, setOrders] = useState([]);
+  const [managedRiders, setManagedRiders] = useState([]);
   const [daily, setDaily] = useState({ salesInr: 0, netEarningsInr: 0 });
   const [adminPreview, setAdminPreview] = useState(false);
   const [kitchenTab, setKitchenTab] = useState("orders");
@@ -76,6 +77,7 @@ export default function StaffPanel({ role }) {
   const [deliveryInputs, setDeliveryInputs] = useState({});
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [riderPresenceActionId, setRiderPresenceActionId] = useState("");
   const [activeWatchOrder, setActiveWatchOrder] = useState("");
   const [offers, setOffers] = useState([]);
   const [riderHistory, setRiderHistory] = useState([]);
@@ -397,13 +399,17 @@ export default function StaffPanel({ role }) {
         !(adminPreview && session?.user.app_metadata?.role === "admin")) return;
     try {
       if (adminPreview) {
-        const body = await api("/api/admin/orders?status=active");
+        const [body, staffBody] = await Promise.all([
+          api("/api/admin/orders?status=active"),
+          api("/api/admin/staff")
+        ]);
         setOrders(body.orders.map((order) => ({
           ...order,
           customer_first_name: order.customer_name?.trim().split(/\s+/)[0] || "",
           notes: order.delivery_notes,
           estimated_ready_at: order.estimated_ready_at
         })));
+        setManagedRiders(staffBody.staff.filter((member) => member.role === "rider"));
         setOffers([]);
         return;
       }
@@ -892,32 +898,69 @@ export default function StaffPanel({ role }) {
   async function updateRiderStatus(order, status) {
     setBusy(true);
     try {
-      const body = await api("/api/rider/orders", {
-        method: "PATCH",
-        body: JSON.stringify({
-          orderId: order.id,
-          status,
-          deliveryOtp: deliveryInputs[order.id]?.otp || "",
-          cashReceived: deliveryInputs[order.id]?.cashReceived === true
-        })
-      });
+      let body;
+      if (adminPreview) {
+        const input = { orderId: order.id, status };
+        if (status === "delivered") {
+          const overrideReason = window.prompt("Why is the admin completing this delivery without rider OTP/GPS verification?");
+          if (!overrideReason?.trim()) return;
+          input.adminOverride = true;
+          input.overrideReason = overrideReason.trim();
+          input.cashReceived = order.payment_method === "cod" &&
+            window.confirm("Confirm that the rider received the customer's COD cash?");
+        }
+        body = await api("/api/admin/orders", {
+          method: "PATCH",
+          body: JSON.stringify(input)
+        });
+      } else {
+        body = await api("/api/rider/orders", {
+          method: "PATCH",
+          body: JSON.stringify({
+            orderId: order.id,
+            status,
+            deliveryOtp: deliveryInputs[order.id]?.otp || "",
+            cashReceived: deliveryInputs[order.id]?.cashReceived === true
+          })
+        });
+      }
       if (status === "delivered") {
         const watchId = watchIds.current.get(order.id);
         if (watchId !== undefined) navigator.geolocation.clearWatch(watchId);
         watchIds.current.delete(order.id);
         lastPostedAt.current.delete(order.id);
-        if (isNativeApp) {
+        if (isNativeApp && !adminPreview) {
           await NativeStaff.setActiveDelivery({ role: "rider", orderId: order.id, active: false });
         }
         setActiveWatchOrder("");
       }
       await loadOrders();
       if (body.notificationWarning) setMessage(body.notificationWarning);
-      else if (status === "delivered") setMessage("Delivery marked complete. Location sharing has stopped.");
+      else if (status === "delivered") setMessage(adminPreview
+        ? "Delivery completed by admin override. The reason was recorded."
+        : "Delivery marked complete. Location sharing has stopped.");
     } catch (error) {
       setMessage(error.message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function updateManagedRiderPresence(rider) {
+    setRiderPresenceActionId(rider.id);
+    try {
+      await api("/api/admin/riders/presence", {
+        method: "PATCH",
+        body: JSON.stringify({ riderId: rider.id, online: !rider.online })
+      });
+      await loadOrders();
+      setMessage(rider.online
+        ? `${rider.email} is now offline.`
+        : `${rider.email} is now online using their latest fresh location.`);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setRiderPresenceActionId("");
     }
   }
 
@@ -1207,10 +1250,12 @@ export default function StaffPanel({ role }) {
       ) : (
         <>
           {adminPreview && (
-            <section className="portal-card admin-readonly-banner">
-              <strong>Administrator preview · read-only</strong>
-              <p>Order actions, shifts, location sharing and rider responses are disabled.</p>
+            <section className="portal-card admin-control-banner">
+              <strong>Administrator rider controls</strong>
+              <p>You can manage rider availability and delivery steps. Admin delivery completion records an override reason and does not verify rider GPS or OTP.</p>
               <a href="/admin">Back to admin dashboard</a>
+              {" · "}
+              <a href="/admin#admin-staff">Manage rider accounts</a>
             </section>
           )}
           {isKitchen && (
@@ -1267,6 +1312,26 @@ export default function StaffPanel({ role }) {
                   </div>}
                 </article>
               ))}
+            </section>
+          )}
+          {adminPreview && (
+            <section className="portal-list">
+              <h2>Rider availability</h2>
+              {managedRiders.length ? managedRiders.map((rider) => (
+                <article className="portal-card" key={rider.id}>
+                  <strong>{rider.email}</strong>
+                  <p className={rider.online ? "portal-success" : "portal-muted"}>
+                    {rider.online ? rider.available ? "Online · available" : "Online · assigned or holding an offer" : "Offline"}
+                  </p>
+                  <button
+                    className={rider.online ? "admin-button-secondary" : ""}
+                    disabled={riderPresenceActionId === rider.id}
+                    onClick={() => updateManagedRiderPresence(rider)}
+                  >
+                    {riderPresenceActionId === rider.id ? "Updating…" : rider.online ? "Set offline" : "Set online"}
+                  </button>
+                </article>
+              )) : <p className="portal-muted">No rider accounts found.</p>}
             </section>
           )}
           {isKitchen ? (kitchenTab === "orders" ? (
@@ -1355,6 +1420,14 @@ export default function StaffPanel({ role }) {
                   <p><strong>{order.customer_first_name}</strong></p>
                   <p>{order.delivery_address}</p>
                   <p className="rider-cod-amount">COD ₹{order.total_inr}</p>
+                  {adminPreview && order.assigned_rider_id && (
+                    <p className="portal-muted">
+                      Assigned rider: {managedRiders.find((rider) => rider.id === order.assigned_rider_id)?.email || "Rider account"}
+                    </p>
+                  )}
+                  {adminPreview && order.status === "out_for_delivery" && order.deliveryOtp && (
+                    <p className="portal-success">Delivery OTP · <strong>{order.deliveryOtp}</strong></p>
+                  )}
                   {["picked_up", "out_for_delivery"].includes(order.status) &&
                     <OrderChat orderId={order.id} accessToken={session.access_token} />}
                   {!adminPreview && <a
@@ -1383,9 +1456,27 @@ export default function StaffPanel({ role }) {
                       {busy ? "Saving…" : "Confirm pickup"}
                     </button>
                   )}
+                  {adminPreview && order.status === "ready" && order.assigned_rider_id && (
+                    <button disabled={busy} onClick={() => updateRiderStatus(order, "picked_up")}>
+                      {busy ? "Saving…" : "Admin confirm pickup"}
+                    </button>
+                  )}
+                  {adminPreview && order.status === "ready" && !order.assigned_rider_id && (
+                    <p className="portal-muted">Assign a rider before confirming pickup.</p>
+                  )}
                   {!adminPreview && order.status === "picked_up" && (
                     <button disabled={busy} onClick={() => startLocationSharing(order, true)}>
                       {busy ? "Starting…" : "Start delivery and share location"}
+                    </button>
+                  )}
+                  {adminPreview && order.status === "picked_up" && (
+                    <button disabled={busy} onClick={() => updateRiderStatus(order, "out_for_delivery")}>
+                      {busy ? "Saving…" : "Admin start delivery"}
+                    </button>
+                  )}
+                  {adminPreview && order.status === "out_for_delivery" && (
+                    <button disabled={busy} onClick={() => updateRiderStatus(order, "delivered")}>
+                      {busy ? "Saving…" : "Admin complete delivery"}
                     </button>
                   )}
                   {!adminPreview && order.status === "out_for_delivery" && (

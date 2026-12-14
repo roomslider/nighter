@@ -303,7 +303,8 @@ export default function AdminPanel() {
     const refreshOrders = async () => {
       const results = await Promise.allSettled([
         api("/api/admin/orders?status=active"),
-        api("/api/admin/orders?status=history")
+        api("/api/admin/orders?status=history"),
+        api("/api/admin/staff")
       ]);
       const errors = [];
       if (results[0].status === "fulfilled") setOrders(results[0].value.orders);
@@ -313,6 +314,8 @@ export default function AdminPanel() {
         setHistoryHasMore(results[1].value.hasMore);
       }
       else errors.push(`Order history: ${results[1].reason.message}`);
+      if (results[2].status === "fulfilled") setStaff(results[2].value.staff);
+      else errors.push(`Staff: ${results[2].reason.message}`);
       if (errors.length) setMessage(errors.join(" "));
     };
     const interval = window.setInterval(refreshOrders, 8000);
@@ -895,12 +898,12 @@ export default function AdminPanel() {
               disabled={orderActionId === order.id}
               onChange={(event) => assignRider(order, event.target.value)}
             >
-              <option value="">Auto-assign nearest available rider</option>
+              <option value="">Auto-assign · retries riders until accepted</option>
               {staff.filter((member) => member.role === "rider" &&
-                (member.online || member.id === order.pending_rider_id || member.id === order.assigned_rider_id)
+                (member.available || member.id === order.pending_rider_id || member.id === order.assigned_rider_id)
               ).map((rider) => (
                 <option key={rider.id} value={rider.id}>
-                  {rider.email}{rider.online ? " · online" : " · currently assigned"}
+                  {rider.email}{rider.available ? " · available" : " · current offer/assignment"}
                 </option>
               ))}
             </select>
