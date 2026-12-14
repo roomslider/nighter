@@ -166,6 +166,7 @@ export default function MapView({
   pendingDestination,
   rider,
   kitchen,
+  routeFromKitchen = false,
   markers = [],
   estimated = false,
   onPick,
@@ -184,7 +185,7 @@ export default function MapView({
     if (markers.length) return [markers[0].latitude, markers[0].longitude];
     return DEFAULT_CENTER;
   }, [mode, currentLocation?.latitude, currentLocation?.longitude, selected?.latitude, selected?.longitude, destination?.latitude, destination?.longitude, rider?.latitude, rider?.longitude, kitchen?.latitude, kitchen?.longitude, markers]);
-  const routeOrigin = rider || kitchen;
+  const routeOrigin = routeFromKitchen ? kitchen : rider || kitchen;
   const fitPositions = mode === "track" && routeOrigin && destination
     ? [[routeOrigin.latitude, routeOrigin.longitude], [destination.latitude, destination.longitude]]
     : null;

@@ -42,7 +42,7 @@ export async function GET(request) {
       .filter((user) => user.app_metadata?.role === "rider")
       .map((user) => user.id);
     const activeRiders = new Set();
-    const ridersWithActiveOrders = new Set();
+    const activeOrdersByRider = new Map();
     if (riderIds.length) {
       const [sessionResult, orderResult] = await Promise.all([
         supabase.from("rider_app_sessions")
@@ -50,7 +50,7 @@ export async function GET(request) {
           .in("rider_id", riderIds)
           .gt("last_seen_at", new Date(Date.now() - 90_000).toISOString()),
         supabase.from("orders")
-          .select("assigned_rider_id")
+          .select("assigned_rider_id,workflow_status")
           .in("assigned_rider_id", riderIds)
           .in("workflow_status", ["accepted", "preparing", "ready", "picked_up", "out_for_delivery"])
       ]);
@@ -59,7 +59,9 @@ export async function GET(request) {
       }
       for (const session of sessionResult.data || []) activeRiders.add(session.rider_id);
       for (const order of orderResult.data || []) {
-        ridersWithActiveOrders.add(order.assigned_rider_id);
+        const riderOrders = activeOrdersByRider.get(order.assigned_rider_id) || [];
+        riderOrders.push(order.workflow_status);
+        activeOrdersByRider.set(order.assigned_rider_id, riderOrders);
       }
     }
     const staff = data.users
@@ -70,7 +72,11 @@ export async function GET(request) {
         role: user.app_metadata.role,
         ...(user.app_metadata.role === "rider" ? {
           online: activeRiders.has(user.id),
-          available: activeRiders.has(user.id) && !ridersWithActiveOrders.has(user.id)
+          available: activeRiders.has(user.id) && (() => {
+            const activeOrders = activeOrdersByRider.get(user.id) || [];
+            return activeOrders.length === 0 ||
+              (activeOrders.length === 1 && activeOrders[0] === "out_for_delivery");
+          })()
         } : {})
       }));
     return Response.json({ staff });

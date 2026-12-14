@@ -353,49 +353,51 @@ grant select on table public.rider_order_offers to service_role;
 grant select, insert, update on table public.staff_push_subscriptions to service_role;
 grant select, insert, update, delete on table public.staff_fcm_tokens to service_role;
 
-do $$
-begin
-  if not exists (
-    select 1 from public.orders
-    where assigned_rider_id is not null
-      and workflow_status in ('accepted', 'preparing', 'ready', 'picked_up', 'out_for_delivery')
-    group by assigned_rider_id having count(*) > 1
-  ) then
-    create unique index if not exists orders_one_active_order_per_rider_idx
-      on public.orders (assigned_rider_id)
-      where assigned_rider_id is not null
-        and workflow_status in ('accepted', 'preparing', 'ready', 'picked_up', 'out_for_delivery');
-  end if;
-end $$;
-
 create or replace function public.prevent_concurrent_rider_assignment()
 returns trigger
 language plpgsql
 security definer
 set search_path = public, auth, pg_temp
 as $$
+declare
+  v_active_count integer;
+  v_waiting_count integer;
+  v_delivery_count integer;
+  v_has_out_for_delivery boolean;
 begin
   if new.assigned_rider_id is null or
      new.workflow_status not in ('accepted', 'preparing', 'ready', 'picked_up', 'out_for_delivery') then
     return new;
   end if;
-  if tg_op = 'UPDATE' then
-    if old.assigned_rider_id = new.assigned_rider_id
-       and old.workflow_status in ('accepted', 'preparing', 'ready', 'picked_up', 'out_for_delivery') then
-      return new;
-    end if;
-  end if;
 
   perform pg_advisory_xact_lock(hashtextextended(new.assigned_rider_id::text, 0));
-  if exists (
-    select 1 from public.orders o
-    where o.assigned_rider_id = new.assigned_rider_id
-      and o.workflow_status in ('accepted', 'preparing', 'ready', 'picked_up', 'out_for_delivery')
-      and (tg_op = 'INSERT' or o.id <> new.id)
-  ) then
-    raise exception 'Rider already has an active order.'
+  select count(*),
+         count(*) filter (where o.workflow_status in ('accepted', 'preparing', 'ready')),
+         count(*) filter (where o.workflow_status in ('picked_up', 'out_for_delivery')),
+         coalesce(bool_or(o.workflow_status = 'out_for_delivery'), false)
+    into v_active_count, v_waiting_count, v_delivery_count, v_has_out_for_delivery
+  from public.orders o
+  where o.assigned_rider_id = new.assigned_rider_id
+    and o.id <> new.id
+    and o.workflow_status in ('accepted', 'preparing', 'ready', 'picked_up', 'out_for_delivery');
+
+  if v_active_count >= 2 or v_delivery_count >= 1 and new.workflow_status in ('picked_up', 'out_for_delivery') then
+    raise exception 'Rider already has an active delivery.'
       using errcode = '23505', constraint = 'orders_one_active_order_per_rider_idx';
   end if;
+
+  if new.workflow_status in ('accepted', 'preparing', 'ready') and
+     (v_waiting_count >= 1 or
+      (v_active_count = 1 and not v_has_out_for_delivery)) then
+    raise exception 'Rider already has a queued delivery.'
+      using errcode = '23505', constraint = 'orders_one_active_order_per_rider_idx';
+  end if;
+
+  if new.workflow_status = 'picked_up' and v_has_out_for_delivery then
+    raise exception 'Complete the current delivery before picking up another order.'
+      using errcode = '23505', constraint = 'orders_one_active_order_per_rider_idx';
+  end if;
+
   return new;
 end;
 $$;
@@ -453,10 +455,32 @@ begin
     join auth.users u on u.id = s.rider_id
     where s.last_seen_at > now() - interval '90 seconds'
       and u.raw_app_meta_data ->> 'role' = 'rider'
-      and not exists (
-        select 1 from public.orders o
-        where o.assigned_rider_id = s.rider_id
-          and o.workflow_status in ('accepted', 'preparing', 'ready', 'picked_up', 'out_for_delivery')
+      and (
+        (select count(*) from public.orders o
+         where o.assigned_rider_id = s.rider_id
+           and o.workflow_status in ('accepted', 'preparing', 'ready', 'picked_up', 'out_for_delivery')) = 0
+        or (
+          (select count(*) from public.orders o
+           where o.assigned_rider_id = s.rider_id
+             and o.workflow_status in ('accepted', 'preparing', 'ready', 'picked_up', 'out_for_delivery')) = 1
+          and exists (
+            select 1 from public.orders o
+            where o.assigned_rider_id = s.rider_id
+              and o.workflow_status = 'out_for_delivery'
+          )
+        )
+      )
+      and (
+        not exists (
+          select 1 from public.orders o
+          where o.assigned_rider_id = s.rider_id
+            and o.workflow_status = 'out_for_delivery'
+        )
+        or not exists (
+          select 1 from public.rider_order_offers x
+          where x.rider_id = s.rider_id and x.order_id <> p_order_id
+            and x.state = 'offered' and x.expires_at > now()
+        )
       )
       and not exists (
         select 1 from public.rider_order_offers x
@@ -529,12 +553,12 @@ declare
   v_order public.orders%rowtype;
   v_next jsonb;
 begin
-    perform pg_advisory_xact_lock(hashtextextended(p_rider_id::text, 0));
   select * into v_offer from public.rider_order_offers where id = p_offer_id;
   if not found or v_offer.rider_id <> p_rider_id or v_offer.state <> 'offered' then
     return jsonb_build_object('status', 'unavailable');
   end if;
   select * into v_order from public.orders where id = v_offer.order_id for update;
+  perform pg_advisory_xact_lock(hashtextextended(p_rider_id::text, 0));
   select * into v_offer from public.rider_order_offers where id = p_offer_id for update;
   if not found or v_offer.rider_id <> p_rider_id or v_offer.state <> 'offered' then
     return jsonb_build_object('status', 'unavailable');
@@ -601,19 +625,24 @@ declare
   v_order public.orders%rowtype;
   v_attempt integer;
   v_offer_id uuid;
+  v_active_count integer;
+  v_has_out_for_delivery boolean;
 begin
-  if p_rider_id is not null then
-    perform pg_advisory_xact_lock(hashtextextended(p_rider_id::text, 0));
-  end if;
   select * into v_order from public.orders where id = p_order_id for update;
   if not found or v_order.workflow_status not in ('accepted', 'preparing', 'ready') then
     return jsonb_build_object('status', 'not_assignable');
   end if;
-  if p_rider_id is not null and exists (
-    select 1 from public.orders o where o.assigned_rider_id = p_rider_id and o.id <> p_order_id
-      and o.workflow_status in ('accepted', 'preparing', 'ready', 'picked_up', 'out_for_delivery')
-  ) then
-    return jsonb_build_object('status', 'rider_busy');
+  if p_rider_id is not null then
+    perform pg_advisory_xact_lock(hashtextextended(p_rider_id::text, 0));
+    select count(*), coalesce(bool_or(o.workflow_status = 'out_for_delivery'), false)
+      into v_active_count, v_has_out_for_delivery
+    from public.orders o
+    where o.assigned_rider_id = p_rider_id and o.id <> p_order_id
+      and o.workflow_status in ('accepted', 'preparing', 'ready', 'picked_up', 'out_for_delivery');
+    if v_active_count > 0 and
+       (v_active_count <> 1 or not v_has_out_for_delivery) then
+      return jsonb_build_object('status', 'rider_busy');
+    end if;
   end if;
 
   insert into public.rider_dispatch_queue(order_id, resolved_at)
@@ -646,6 +675,8 @@ begin
     'status', 'offered', 'orderId', p_order_id, 'orderNumber', v_order.order_number,
     'offerId', v_offer_id, 'riderId', p_rider_id
   );
+exception when unique_violation then
+  return jsonb_build_object('status', 'rider_busy');
 end;
 $$;
 

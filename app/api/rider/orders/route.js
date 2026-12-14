@@ -66,6 +66,7 @@ export async function GET(request) {
       .limit(50);
     if (error) throw error;
 
+    const hasDeliveryInProgress = orders.some((order) => workflowStatus(order) === "out_for_delivery");
     const { data: offers, error: offersError } = await supabase
       .from("rider_order_offers")
       .select("id,order_id,offered_at,expires_at,attempt,rejection_reason")
@@ -125,6 +126,9 @@ export async function GET(request) {
         delivery_longitude: order.delivery_longitude,
         total_inr: order.total_inr,
         status: workflowStatus(order),
+        queuedBehindDelivery: hasDeliveryInProgress &&
+          workflowStatus(order) !== "out_for_delivery" &&
+          ["accepted", "preparing", "ready"].includes(workflowStatus(order)),
         created_at: order.created_at,
         rider_location: locationsByOrder.get(order.id) || null,
         kitchen,
@@ -232,7 +236,7 @@ export async function PATCH(request) {
       const message = data?.status === "rider_unavailable"
         ? "Your location is no longer fresh; the order was offered to the next rider."
         : data?.status === "rider_busy"
-          ? "You already have two active deliveries; the offer went to the next rider."
+          ? "You already have a next order queued; this offer went to another rider."
           : data?.status === "expired"
             ? "This delivery offer expired; the order is being reassigned."
             : "This delivery offer is no longer available.";
@@ -263,6 +267,38 @@ export async function PATCH(request) {
     if (input.status === "out_for_delivery" &&
         (!Number.isFinite(current.delivery_latitude) || !Number.isFinite(current.delivery_longitude))) {
       return jsonError("This order does not have a delivery pin.", 409);
+    }
+    if (input.status === "picked_up") {
+      const { data: activeDelivery, error: activeDeliveryError } = await supabase
+        .from("orders")
+        .select("id")
+        .eq("assigned_rider_id", access.user.id)
+        .neq("id", input.orderId)
+        .in("workflow_status", ["picked_up", "out_for_delivery"])
+        .limit(1)
+        .maybeSingle();
+      if (activeDeliveryError) throw activeDeliveryError;
+      if (activeDelivery) {
+        return jsonError("Complete your current delivery before picking up the next order.", 409);
+      }
+
+      const { data: presence, error: presenceError } = await supabase
+        .from("rider_presence")
+        .select("online,latitude,longitude,updated_at")
+        .eq("rider_id", access.user.id)
+        .maybeSingle();
+      if (presenceError) throw presenceError;
+      if (!presence?.online || Date.now() - new Date(presence.updated_at).getTime() > 90_000 ||
+          !Number.isFinite(presence.latitude) || !Number.isFinite(presence.longitude)) {
+        return jsonError("Turn on location sharing to confirm pickup at the kitchen.", 409);
+      }
+      const kitchen = await getKitchenLocation(supabase);
+      if (distanceMeters(
+        { latitude: presence.latitude, longitude: presence.longitude },
+        kitchen
+      ) > 100) {
+        return jsonError("Pickup can be confirmed only within 100 metres of the kitchen.", 409);
+      }
     }
 
     let fields = {};
@@ -315,11 +351,11 @@ export async function PATCH(request) {
           : "Rider picked up the order."
     });
     if (!order) return jsonError("Order status changed; reload and try again.", 409);
-    if (input.status === "delivered") {
+    if (["delivered", "out_for_delivery"].includes(input.status)) {
       try {
         await dispatchQueuedOffers(supabase);
       } catch (dispatchError) {
-        console.error("Could not offer the next queued order:", dispatchError.message);
+        console.error("Could not refresh queued rider offers:", dispatchError.message);
       }
     }
     const customerNotification = await notifyCustomerOrderStatusSafely(

@@ -903,7 +903,7 @@ export default function AdminPanel() {
                 (member.available || member.id === order.assigned_rider_id)
               ).map((rider) => (
                 <option key={rider.id} value={rider.id}>
-                  {rider.email}{rider.available ? " · available" : " · current offer/assignment"}
+                  {rider.email}{rider.available ? " · can accept next order" : " · current offer/assignment"}
                 </option>
               ))}
             </select>

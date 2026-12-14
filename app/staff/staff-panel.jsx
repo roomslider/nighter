@@ -1439,7 +1439,14 @@ export default function StaffPanel({ role }) {
             <section className="portal-list">
               {orders.length ? orders.map((order) => (
                 <article className="portal-card" key={order.id}>
-                  <h2>{order.order_number} · {order.status.replaceAll("_", " ")}</h2>
+                  <h2>{order.queuedBehindDelivery
+                    ? `${order.order_number} · next delivery`
+                    : `${order.order_number} · ${order.status.replaceAll("_", " ")}`}</h2>
+                  {order.queuedBehindDelivery && (
+                    <p className="portal-muted">
+                      Finish your current delivery first. Then return to the kitchen to pick this up.
+                    </p>
+                  )}
                   <p><strong>{order.customer_first_name}</strong></p>
                   <p>{order.delivery_address}</p>
                   <p className="rider-cod-amount">COD ₹{order.total_inr}</p>
@@ -1464,20 +1471,27 @@ export default function StaffPanel({ role }) {
                     Number.isFinite(order.delivery_longitude) && (
                       <DeliveryMap
                         mode="track"
-                        destination={["picked_up", "out_for_delivery"].includes(order.status)
+                        destination={!adminPreview || ["picked_up", "out_for_delivery"].includes(order.status)
                           ? { latitude: order.delivery_latitude, longitude: order.delivery_longitude }
                           : order.kitchen}
                         rider={order.status === "out_for_delivery" && order.rider_location
                           ? { latitude: order.rider_location.latitude, longitude: order.rider_location.longitude }
-                          : order.rider_presence
+                          : !order.queuedBehindDelivery && order.rider_presence
                             ? { latitude: order.rider_presence.latitude, longitude: order.rider_presence.longitude }
                             : null}
+                        routeFromKitchen={!adminPreview}
+                        kitchen={order.kitchen}
                       />
                     )}
                   {!adminPreview && order.status === "ready" && (
-                    <button disabled={busy} onClick={() => updateRiderStatus(order, "picked_up")}>
-                      {busy ? "Saving…" : "Confirm pickup"}
-                    </button>
+                    order.queuedBehindDelivery
+                      ? <p className="portal-muted">Pickup is available after your current delivery is complete.</p>
+                      : <>
+                        <p className="portal-muted">Confirm pickup while at the kitchen with location sharing on.</p>
+                        <button disabled={busy} onClick={() => updateRiderStatus(order, "picked_up")}>
+                          {busy ? "Saving…" : "Confirm pickup"}
+                        </button>
+                      </>
                   )}
                   {adminPreview && order.status === "ready" && order.assigned_rider_id && (
                     <button disabled={busy} onClick={() => updateRiderStatus(order, "picked_up")}>

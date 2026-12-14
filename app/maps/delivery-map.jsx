@@ -16,6 +16,7 @@ export default function DeliveryMap({
   pendingDestination,
   rider,
   kitchen,
+  routeFromKitchen = false,
   markers,
   onPick,
   onDistance: onDistanceChange,
@@ -45,6 +46,7 @@ export default function DeliveryMap({
         pendingDestination={pendingDestination}
         rider={rider}
         kitchen={kitchen}
+        routeFromKitchen={routeFromKitchen}
         markers={markers}
         estimated={estimated}
         onPick={onPick}
