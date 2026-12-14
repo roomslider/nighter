@@ -11,6 +11,70 @@ const AUDIENCE_ROLES = {
   everyone: ["customer", "kitchen", "rider", "admin"]
 };
 
+export async function GET(request) {
+  const access = await requireAdmin(request);
+  if (access.response) return access.response;
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from("admin_notification_schedules")
+      .select("id,label,title,body,send_time,active,last_sent_on")
+      .order("send_time");
+    if (error) throw error;
+    return Response.json({ schedules: data }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("Could not load admin notification schedules:", error.message);
+    return jsonError("Could not load notification schedules. Apply the notification schedule migration first.", 503);
+  }
+}
+
+export async function PATCH(request) {
+  const access = await requireAdmin(request);
+  if (access.response) return access.response;
+
+  const input = await readJson(request);
+  if (typeof input?.id !== "string" || !input.id.trim()) {
+    return jsonError("Schedule ID is required.", 400);
+  }
+  if (typeof input.sendTime !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.sendTime)) {
+    return jsonError("Choose a valid send time.", 400);
+  }
+  const title = typeof input.title === "string" ? input.title.trim() : "";
+  const body = typeof input.body === "string" ? input.body.trim() : "";
+  if (title.length < 2 || title.length > 80) {
+    return jsonError("Notification title must be between 2 and 80 characters.", 400);
+  }
+  if (body.length < 2 || body.length > 240) {
+    return jsonError("Notification message must be between 2 and 240 characters.", 400);
+  }
+  if (typeof input.active !== "boolean") {
+    return jsonError("Schedule enabled must be true or false.", 400);
+  }
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from("admin_notification_schedules")
+      .update({
+        send_time: `${input.sendTime}:00`,
+        title,
+        body,
+        active: input.active,
+        updated_at: new Date().toISOString()
+      })
+      .eq("id", input.id)
+      .select("id,label,title,body,send_time,active,last_sent_on")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return jsonError("Notification schedule not found.", 404);
+    return Response.json({ schedule: data }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("Could not update admin notification schedule:", error.message);
+    return jsonError("Could not save this notification schedule.", 500);
+  }
+}
+
 export async function POST(request) {
   const access = await requireAdmin(request);
   if (access.response) return access.response;

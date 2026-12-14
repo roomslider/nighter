@@ -1,0 +1,1133 @@
+.menuToggle {
+  position: fixed;
+  z-index: 1003;
+  top: max(14px, env(safe-area-inset-top, 0px));
+  left: max(14px, env(safe-area-inset-left, 0px));
+  display: grid;
+  width: 48px;
+  height: 48px;
+  align-content: center;
+  justify-items: center;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid #393341;
+  border-radius: 12px;
+  background: #15121c;
+  color: var(--text);
+  cursor: pointer;
+  box-shadow: 0 5px 18px rgb(0 0 0 / 35%);
+}
+
+.menuToggle:hover {
+  border-color: var(--orange);
+}
+
+.menuToggle:focus-visible {
+  border-color: var(--orange);
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+
+.menuToggle span {
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+:global(.portal.admin-panel) {
+  padding-top: max(76px, calc(env(safe-area-inset-top, 0px) + 64px));
+}
+
+@media (min-width: 980px) {
+  :global(.portal.admin-panel) {
+    padding-top: 32px;
+  }
+}
+
+.backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: rgb(0 0 0 / 55%);
+  cursor: pointer;
+}
+
+.drawer {
+  position: fixed;
+  z-index: 1001;
+  inset: 0 auto 0 0;
+  display: flex;
+  flex-direction: column;
+  width: min(300px, calc(100vw - 56px));
+  padding: max(18px, env(safe-area-inset-top, 0px)) 16px 18px;
+  border-right: 1px solid #393341;
+  background: #15121c;
+  color: var(--text);
+  box-shadow: 12px 0 32px rgb(0 0 0 / 35%);
+}
+
+.drawerHeader {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 58px;
+}
+
+.menuItems {
+  display: grid;
+  gap: 7px;
+  margin-top: 24px;
+  overflow-y: auto;
+}
+
+.menuItem,
+.menuItemActive,
+.logoutButton,
+.closeButton {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #393341;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.menuItem:hover,
+.menuItemActive,
+.logoutButton:hover {
+  border-color: var(--orange);
+  background: #241a10;
+}
+
+.menuItemActive {
+  color: #ffc078;
+}
+
+.logoutButton {
+  width: 100%;
+  margin-top: auto;
+  text-align: center;
+}
+
+.dashboard,
+.placeholder {
+  width: min(100%, 1100px);
+  margin: 0 auto;
+}
+
+.dashboard h1,
+.placeholder h1 {
+  margin-bottom: 20px;
+}
+
+.summaryCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 14px;
+}
+
+.summaryCard {
+  display: grid;
+  min-height: 120px;
+  align-content: space-between;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid #302b3b;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.summaryCard span {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.summaryCard strong {
+  color: #ffc078;
+  font-size: 32px;
+  line-height: 1;
+}
+
+.orders {
+  width: min(100%, 1100px);
+  margin: 0 auto;
+}
+
+.orderReview {
+  display: grid;
+  gap: 5px;
+  padding-top: 12px;
+  border-top: 1px solid #302b3b;
+}
+
+.orderReview h3,
+.orderReview p {
+  margin: 0;
+}
+
+.orderReview h3 {
+  color: #ffc078;
+  font-size: 14px;
+}
+
+.earnings,
+.staff {
+  width: min(100%, 1100px);
+  margin: 0 auto;
+}
+
+.earningsHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.earningsHeader h1,
+.staff h1 {
+  margin-bottom: 5px;
+}
+
+.earningsHeader .menuEditorField {
+  min-width: 175px;
+}
+
+.earningTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 22px 0 14px;
+}
+
+.earningTab,
+.earningTabActive,
+.earningOrder button,
+.staffForm button,
+.staffMember button,
+.staffConfirm button,
+.earningConfirmation button {
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid #554637;
+  border-radius: 9px;
+  background: #21180f;
+  color: #ffc078;
+  cursor: pointer;
+}
+
+.earningTabActive {
+  border-color: var(--orange);
+  background: var(--orange);
+  color: #21180f;
+  font-weight: 750;
+}
+
+.earningOrder {
+  display: grid;
+  gap: 9px;
+}
+
+.settlementGroups {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.settlementGroup {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 14px;
+}
+
+.settlementGroup > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settlementGroup h2 {
+  margin: 0;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.settlementGroup header p,
+.settlementGroup > p {
+  margin: 4px 0 0;
+}
+
+.settlementGroup header > strong {
+  color: #ffc078;
+  font-size: 20px;
+  white-space: nowrap;
+}
+
+.settlementGroup button {
+  width: fit-content;
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid #554637;
+  border-radius: 9px;
+  background: #21180f;
+  color: #ffc078;
+  cursor: pointer;
+}
+
+.earningOrder > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.earningOrder h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.earningOrder header p,
+.earningOrder > p {
+  margin: 4px 0 0;
+}
+
+.earningOrder > header > strong {
+  color: #ffc078;
+  font-size: 20px;
+  white-space: nowrap;
+}
+
+.earningActions,
+.earningConfirmation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.earningOrder button:disabled,
+.settlementGroup button:disabled,
+.staffForm button:disabled,
+.staffMember button:disabled,
+.staffConfirm button:disabled,
+.earningConfirmation button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.staffForms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+  margin: 18px 0 26px;
+}
+
+.staffForm {
+  display: grid;
+  align-content: start;
+  gap: 13px;
+}
+
+.staffForm h2,
+.staff > h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.staffForm input,
+.staffForm select,
+.earningsHeader input {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 10px;
+  border: 1px solid #393341;
+  border-radius: 9px;
+  background: #121119;
+  color: var(--text);
+  font: inherit;
+}
+
+.staffForm button {
+  width: fit-content;
+}
+
+.staffList {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.staffMember {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.staffMember > div:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.staffMember > div:first-child span {
+  color: var(--muted);
+  font-size: 13px;
+  text-transform: capitalize;
+}
+
+.staffConfirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.staffConfirm span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.staffConfirm button:first-of-type {
+  border-color: #713c46;
+  background: #28151a;
+  color: #ffc4cb;
+}
+
+.staff h2 {
+  margin-top: 24px;
+}
+
+.orderCard {
+  display: grid;
+  gap: 8px;
+}
+
+.orderCard p {
+  margin: 0;
+}
+
+.cancelOrderForm {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #713c46;
+  border-radius: 12px;
+  background: #1c1217;
+}
+
+.cancelOrderForm label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cancelOrderForm textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 9px 10px;
+  border: 1px solid #5b3540;
+  border-radius: 9px;
+  background: #100f16;
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.cancelOrderForm p {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.cancelOrderForm > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+:global(.admin-panel) .cancelOrderButton,
+:global(.admin-panel) .cancelOrderForm button {
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid #8a414d;
+  border-radius: 9px;
+  background: #32171d;
+  color: #ffc4cb;
+  cursor: pointer;
+}
+
+:global(.admin-panel) .cancelOrderForm .cancelOrderSecondary {
+  border-color: #51425e;
+  background: #211b2a;
+  color: var(--text);
+}
+
+.cancelOrderForm button:disabled,
+.cancelOrderButton:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.riders {
+  width: min(100%, 1100px);
+  margin: 0 auto;
+}
+
+.riderCard {
+  display: grid;
+  gap: 12px;
+}
+
+.riderCard > p {
+  margin: -8px 0 0;
+}
+
+.riderHeading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.riderHeading h2 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.riderSubsection {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #302b3b;
+}
+
+.riderSubsection h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.riderOrder {
+  display: grid;
+  gap: 6px;
+  padding: 11px;
+  border: 1px solid #302b3b;
+  border-radius: 12px;
+  background: #121119;
+}
+
+.riderOrder p {
+  margin: 0;
+}
+
+.adminMenu {
+  width: min(100%, 1100px);
+  margin: 0 auto;
+}
+
+.adminMenu > h1 {
+  margin-bottom: 6px;
+}
+
+.menuIntro {
+  margin: 0 0 22px;
+  color: var(--muted);
+}
+
+.menuCategory + .menuCategory {
+  margin-top: 28px;
+}
+
+.menuCategory h2 {
+  margin: 0 0 12px;
+  font-size: 19px;
+}
+
+.menuGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+
+.menuCard {
+  overflow: hidden;
+  padding: 0;
+}
+
+.menuImageWrap {
+  position: relative;
+  display: grid;
+  min-height: 170px;
+  place-items: center;
+  background: #121119;
+}
+
+.menuImage {
+  width: 100%;
+  height: 190px;
+  object-fit: cover;
+}
+
+.menuImagePlaceholder {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.menuAvailability {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 5px 9px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.menuAvailable {
+  border-color: #285d46;
+  background: #13241c;
+  color: #9ce0b8;
+}
+
+.menuHidden {
+  border-color: #713c46;
+  background: #28151a;
+  color: #ffc4cb;
+}
+
+.menuCardContent {
+  display: grid;
+  gap: 9px;
+  padding: 14px;
+}
+
+.menuItemHeading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.menuItemHeading h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.menuItemHeading > span {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.menuDescription {
+  min-height: 40px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.menuPrice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.menuPrice strong {
+  color: #ffc078;
+  font-size: 18px;
+}
+
+.menuPrice small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.menuActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.menuActions button,
+.menuEditorHeader button,
+.menuEditorActions button {
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid #554637;
+  border-radius: 9px;
+  background: #21180f;
+  color: #ffc078;
+  cursor: pointer;
+}
+
+.menuActions button:hover,
+.menuEditorHeader button:hover,
+.menuEditorActions button:hover {
+  border-color: var(--orange);
+}
+
+.menuActions button:disabled,
+.menuEditorHeader button:disabled,
+.menuEditorActions button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.menuEditorBackdrop {
+  position: fixed;
+  z-index: 1100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 18px;
+  background: rgb(0 0 0 / 72%);
+}
+
+.menuEditor {
+  width: min(100%, 520px);
+  max-height: min(90vh, 760px);
+  overflow-y: auto;
+  padding: 20px;
+  border: 1px solid #393341;
+  border-radius: 16px;
+  background: #15121c;
+  color: var(--text);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 50%);
+}
+
+.menuEditorHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.menuEditorHeader h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.menuEditor form {
+  display: grid;
+  gap: 15px;
+}
+
+.menuEditorField {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.menuEditorField input,
+.menuEditorField textarea {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px;
+  border: 1px solid #393341;
+  border-radius: 9px;
+  background: #121119;
+  color: var(--text);
+  font: inherit;
+}
+
+.menuEditorField textarea {
+  resize: vertical;
+}
+
+.menuEditorField input[type="file"] {
+  padding: 7px;
+  font-size: 12px;
+}
+
+.menuEditorField small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.menuEditorCheckbox {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.menuEditorCheckbox input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--orange);
+}
+
+.menuEditorActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.menuEditorActions button[type="submit"] {
+  border-color: var(--orange);
+  background: var(--orange);
+  color: #21180f;
+  font-weight: 750;
+}
+
+.notifications {
+  width: min(100%, 1100px);
+  margin: 0 auto;
+}
+
+.notifications > h1,
+.notificationTemplates > h2,
+.notificationSchedules > h2 {
+  margin-bottom: 12px;
+}
+
+.notificationComposer {
+  margin-bottom: 28px;
+}
+
+.notificationComposer h2,
+.notificationTemplate h3,
+.notificationSchedule h3 {
+  margin: 0;
+}
+
+.notificationComposer form,
+.notificationSchedule {
+  display: grid;
+  gap: 14px;
+}
+
+.notificationComposer form {
+  margin-top: 16px;
+}
+
+.notificationComposer form > button,
+.notificationTemplate button,
+.notificationSchedule > button {
+  min-height: 40px;
+  width: fit-content;
+  padding: 8px 13px;
+  border: 1px solid var(--orange);
+  border-radius: 9px;
+  background: var(--orange);
+  color: #21180f;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.notificationComposer button:disabled,
+.notificationSchedule button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.notificationComposer select,
+.notificationSchedule select,
+.notificationSchedule input[type="time"] {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 10px;
+  border: 1px solid #393341;
+  border-radius: 9px;
+  background: #121119;
+  color: var(--text);
+  font: inherit;
+}
+
+.notificationTemplates,
+.notificationSchedules {
+  margin-top: 28px;
+}
+
+.notificationTemplateGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+
+.notificationTemplate {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.notificationTemplate h3 {
+  font-size: 16px;
+}
+
+.notificationTemplate p {
+  min-height: 54px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.notificationTemplate button {
+  width: 100%;
+  border-color: #554637;
+  background: #21180f;
+  color: #ffc078;
+}
+
+.notificationSchedule {
+  margin-top: 12px;
+}
+
+.notificationSchedule > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.notificationSchedule > header p {
+  margin: 6px 0 0;
+}
+
+.notificationSchedule > button {
+  justify-self: end;
+}
+
+.usersPage {
+  width: min(100%, 1200px);
+  margin: 0 auto;
+}
+
+.usersHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.usersHeader h1 {
+  margin-bottom: 4px;
+}
+
+.usersHeader .menuIntro {
+  margin-bottom: 18px;
+}
+
+.usersTableWrap {
+  overflow-x: auto;
+  border: 1px solid #302b3b;
+  border-radius: 14px;
+  background: #15121c;
+}
+
+.usersTable {
+  width: 100%;
+  min-width: 980px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.usersTable th,
+.usersTable td {
+  padding: 13px 15px;
+  border-bottom: 1px solid #302b3b;
+  vertical-align: middle;
+}
+
+.usersTable th {
+  position: sticky;
+  top: 0;
+  background: #201b29;
+  color: #ffc078;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.usersTable td {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.usersTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.usersTable tbody tr:hover {
+  background: #1c1824;
+}
+
+.usersTable td:first-child {
+  min-width: 220px;
+}
+
+.usersTable td:first-child strong,
+.usersTable td:first-child span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.usersTable td:first-child span {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.userActivityBadge {
+  display: inline-flex;
+  padding: 5px 9px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.userActive {
+  border-color: #285d46;
+  background: #13241c;
+  color: #9ce0b8;
+}
+
+.userInactive {
+  border-color: #5b5368;
+  background: #211e28;
+  color: #c9c1d5;
+}
+
+.whatsappButton {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 11px;
+  border: 1px solid #287b4d;
+  border-radius: 8px;
+  background: #13241c;
+  color: #9ce0b8;
+  font-weight: 750;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.whatsappButton:hover {
+  border-color: #3aa768;
+  background: #193326;
+}
+
+.orderHeading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.orderHeading h2 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.earningOrder button:hover,
+.settlementGroup button:hover,
+.earningTab:hover,
+.staffForm button:hover,
+.staffMember button:hover,
+.staffConfirm button:hover,
+.earningConfirmation button:hover {
+  border-color: var(--orange);
+}
+
+.mapButton {
+  width: fit-content;
+}
+
+:global(.admin-panel) .mapButton {
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid #ffad5c;
+  border-radius: 9px;
+  background: #21180f;
+  color: #ffc078;
+  font-size: 12px;
+}
+
+.statusBadge {
+  flex: 0 0 auto;
+  max-width: 60%;
+  padding: 5px 10px;
+  border: 1px solid #5a4b35;
+  border-radius: 999px;
+  background: #261e13;
+  color: #ffd18e;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+}
+
+.statusPending {
+  border-color: #5b5368;
+  background: #211e28;
+  color: #c9c1d5;
+}
+
+.statusNew,
+.statusAccepted {
+  border-color: #73512c;
+  background: #241a10;
+  color: #ffc078;
+}
+
+.statusPreparing,
+.statusPickedUp {
+  border-color: #355a7a;
+  background: #121e2a;
+  color: #a7d4ff;
+}
+
+.statusReady,
+.statusDelivered {
+  border-color: #285d46;
+  background: #13241c;
+  color: #9ce0b8;
+}
+
+.statusOutForDelivery {
+  border-color: #60427e;
+  background: #21182c;
+  color: #d3b6ff;
+}
+
+.statusClosed {
+  border-color: #713c46;
+  background: #28151a;
+  color: #ffc4cb;
+}
+
+.closeButton:focus-visible,
+.backdrop:focus-visible,
+.menuItem:focus-visible,
+.menuItemActive:focus-visible,
+.logoutButton:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}

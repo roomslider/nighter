@@ -7,6 +7,7 @@ import {
 } from "../../../../lib/customer-push.js";
 import { sendRiderOfferPushes, sendStaffPush } from "../../../../lib/staff-push.js";
 import { readDeliveryOtp } from "../../../../lib/delivery-otp.js";
+import { getKitchenLocation } from "../../../../lib/kitchen-location.js";
 import {
   ORDER_TRANSITIONS,
   canTransition,
@@ -60,17 +61,38 @@ export async function GET(request) {
 
   const hasMoreHistory = status === "history" && data.length > 100;
   const visibleOrders = hasMoreHistory ? data.slice(0, 100) : data;
+  const reviewsByOrder = new Map();
+  if (visibleOrders.length) {
+    const { data: reviews, error: reviewError } = await supabase
+      .from("order_reviews")
+      .select("id,order_id,rating,review,rider_rating,rider_review,staff_reply,created_at")
+      .in("order_id", visibleOrders.map((order) => order.id));
+    if (reviewError) {
+      console.error("Could not load order reviews:", reviewError.message);
+      return jsonError("Could not load order reviews.", 500);
+    }
+    for (const review of reviews || []) reviewsByOrder.set(review.order_id, review);
+  }
+  let kitchen;
+  try {
+    kitchen = await getKitchenLocation(supabase);
+  } catch (locationError) {
+    console.error("Could not load the kitchen route location:", locationError.message);
+    return jsonError("Could not load the kitchen route location.", 500);
+  }
   return Response.json({
     orders: visibleOrders.map((order) => {
       const { delivery_otp_ciphertext, delivery_otp_iv, delivery_otp_tag, ...safeOrder } = order;
       const status = workflowStatus(order);
       return {
         ...safeOrder,
-        deliveryOtp: status === "out_for_delivery" ? readDeliveryOtp(order.id, {
+        kitchen,
+        review: reviewsByOrder.get(order.id) || null,
+        deliveryOtp: ["delivered", "rejected", "cancelled"].includes(status) ? null : readDeliveryOtp(order.id, {
           ciphertext: delivery_otp_ciphertext,
           iv: delivery_otp_iv,
           tag: delivery_otp_tag
-        }) : null,
+        }),
         status,
       };
     }),
@@ -155,7 +177,8 @@ export async function PATCH(request) {
     let update;
     if (action === "cash_received") {
       if (current.payment_method !== "cod") return jsonError("Cash handover applies only to COD orders.", 409);
-      if (current.cod_cash_status !== null && current.cod_cash_status !== "pending_rider") {
+      if (current.cod_cash_status !== null &&
+          !["pending_rider", "received_by_rider"].includes(current.cod_cash_status)) {
         return jsonError("COD cash has already been received or is not awaiting handover.", 409);
       }
       update = supabase.from("orders").update({
@@ -165,7 +188,7 @@ export async function PATCH(request) {
         updated_at: now
       });
       if (current.cod_cash_status === null) update = update.is("cod_cash_status", null);
-      else update = update.eq("cod_cash_status", "pending_rider");
+      else update = update.eq("cod_cash_status", current.cod_cash_status);
     } else {
       if (current.kitchen_settlement_status === "settled") {
         return jsonError("Kitchen settlement has already been recorded.", 409);
@@ -314,12 +337,18 @@ export async function PATCH(request) {
   }
 
   if (typeof input.status !== "string" ||
-      !["accepted", "rejected", "preparing", "ready", "picked_up", "out_for_delivery", "delivered"].includes(input.status)) {
+      !["accepted", "rejected", "preparing", "ready", "picked_up", "out_for_delivery", "delivered", "cancelled"].includes(input.status)) {
     return jsonError("Order status is invalid.", 400);
   }
   const rejectionReason = typeof input.rejectionReason === "string" ? input.rejectionReason.trim().slice(0, 300) : "";
   if (input.status === "rejected" && rejectionReason.length < 3) {
     return jsonError("Enter a rejection reason.", 400);
+  }
+  const cancellationReason = typeof input.cancellationReason === "string"
+    ? input.cancellationReason.trim().slice(0, 300)
+    : "";
+  if (input.status === "cancelled" && cancellationReason.length < 3) {
+    return jsonError("Enter a cancellation reason.", 400);
   }
   const prepMinutes = Number(input.prepMinutes);
   if (input.status === "accepted" && ![5, 10, 15, 17].includes(prepMinutes)) {
@@ -358,6 +387,11 @@ export async function PATCH(request) {
     fields.refund_status = current.payment_status === "paid" ? "pending" : "none";
     fields.assigned_rider_id = null;
     note = rejectionReason;
+  }
+  if (input.status === "cancelled") {
+    fields.refund_status = current.payment_status === "paid" ? "pending" : "none";
+    fields.assigned_rider_id = null;
+    note = cancellationReason;
   }
   if (input.status === "accepted") {
     fields.estimated_ready_at = new Date(Date.now() + prepMinutes * 60_000).toISOString();

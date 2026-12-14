@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
 import { sendStaffPush, staffUserIds } from "../../../../lib/staff-push.js";
 import { loadKitchenOrderSummaries } from "../../../../lib/kitchen-notifications.js";
+import { sendUserFcm } from "../../../../lib/firebase-admin.js";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -13,6 +14,71 @@ function hasCronAuthorization(request) {
   const expected = Buffer.from(secret);
   const actual = Buffer.from(token);
   return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+async function deliverScheduledAdminNotifications(supabase) {
+  const { data: schedules, error: claimError } = await supabase.rpc("claim_due_admin_notification_schedules");
+  if (claimError) throw claimError;
+  if (!schedules?.length) return 0;
+
+  const { data: appTokens, error: appTokenError } = await supabase
+    .from("app_fcm_tokens")
+    .select("user_id")
+    .eq("role", "customer");
+  const { data: staffTokens, error: staffTokenError } = await supabase
+    .from("staff_fcm_tokens")
+    .select("user_id")
+    .eq("role", "customer");
+  if (appTokenError || staffTokenError) {
+    await Promise.all(schedules.map((schedule) => supabase.rpc("complete_admin_notification_schedule", {
+      p_schedule_id: schedule.schedule_id,
+      p_scheduled_date: schedule.scheduled_date,
+      p_sent: false
+    })));
+    throw appTokenError || staffTokenError;
+  }
+
+  const userIds = [...new Set([
+    ...(appTokens || []).map(({ user_id }) => user_id),
+    ...(staffTokens || []).map(({ user_id }) => user_id)
+  ])];
+  let completed = 0;
+
+  for (const schedule of schedules) {
+    let delivered = false;
+    try {
+      if (userIds.length) {
+        const result = await sendUserFcm(supabase, userIds, {
+          title: schedule.title,
+          body: schedule.body,
+          url: "/",
+          tag: `admin-scheduled-${schedule.schedule_id}-${schedule.scheduled_date}`,
+          type: "admin_broadcast"
+        });
+        if (!result.configured) throw new Error("Native push notifications are not configured.");
+      }
+      delivered = true;
+      const { error: completionError } = await supabase.rpc("complete_admin_notification_schedule", {
+        p_schedule_id: schedule.schedule_id,
+        p_scheduled_date: schedule.scheduled_date,
+        p_sent: true
+      });
+      if (completionError) throw completionError;
+      completed += 1;
+    } catch (error) {
+      console.error(`Scheduled notification ${schedule.schedule_id} failed:`, error.message);
+      if (!delivered) {
+        const { error: releaseError } = await supabase.rpc("complete_admin_notification_schedule", {
+          p_schedule_id: schedule.schedule_id,
+          p_scheduled_date: schedule.scheduled_date,
+          p_sent: false
+        });
+        if (releaseError) console.error("Could not release scheduled notification claim:", releaseError.message);
+      }
+    }
+  }
+
+  return completed;
 }
 
 export async function GET(request) {
@@ -99,11 +165,19 @@ export async function GET(request) {
       ...prepAdminPushes
     ]);
 
+    let scheduledNotifications = 0;
+    try {
+      scheduledNotifications = await deliverScheduledAdminNotifications(supabase);
+    } catch (error) {
+      console.error("Could not process scheduled admin notifications:", error.message);
+    }
+
     return Response.json({
       offersCreated: offered?.length || 0,
       riderReminders: riderReminders?.length || 0,
       kitchenAlerts: kitchenAlerts?.length || 0,
-      adminAlerts: (adminAlerts?.length || 0) + (waitingRiderAlerts?.length || 0) + (overduePrepAlerts?.length || 0)
+      adminAlerts: (adminAlerts?.length || 0) + (waitingRiderAlerts?.length || 0) + (overduePrepAlerts?.length || 0),
+      scheduledNotifications
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Dispatch scheduler failed:", error.message);

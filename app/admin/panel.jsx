@@ -3,1547 +3,1969 @@
 import { useEffect, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import PasswordLogin from "../auth/password-login";
-import StaffReviews from "../reviews/staff-reviews";
-import { uploadMenuImage } from "../../lib/cloudinary-upload.js";
 import DeliveryMap from "../maps/delivery-map";
+import { uploadMenuImage } from "../../lib/cloudinary-upload.js";
+import styles from "./admin-menu.module.css";
 
-const NEXT_ORDER_STATUSES = {
-  placed: ["accepted", "rejected", "cancelled"],
-  accepted: ["preparing", "cancelled"],
-  preparing: ["ready", "cancelled"],
-  ready: ["picked_up", "cancelled"],
-  picked_up: ["out_for_delivery", "cancelled"],
-  out_for_delivery: ["delivered", "cancelled"]
+const ADMIN_SECTIONS = [
+  "Dashboard",
+  "Orders",
+  "Earnings",
+  "Rider",
+  "Staff",
+  "Menu",
+  "Send notification",
+  "User"
+];
+
+const ORDER_STATUS_LABELS = {
+  pending_payment: "Payment pending",
+  placed: "New",
+  accepted: "Accepted",
+  preparing: "Preparing",
+  ready: "Ready",
+  picked_up: "Picked up",
+  out_for_delivery: "Out for delivery",
+  delivered: "Delivered",
+  rejected: "Rejected",
+  cancelled: "Cancelled"
 };
-const INDIA_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
 
-function mergeOrderPages(latest, existing = []) {
-  const latestIds = new Set(latest.map((order) => order.id));
-  return [...latest, ...existing.filter((order) => !latestIds.has(order.id))];
+const ORDER_STATUS_CLASSES = {
+  pending_payment: "statusPending",
+  placed: "statusNew",
+  accepted: "statusAccepted",
+  preparing: "statusPreparing",
+  ready: "statusReady",
+  picked_up: "statusPickedUp",
+  out_for_delivery: "statusOutForDelivery",
+  delivered: "statusDelivered",
+  rejected: "statusClosed",
+  cancelled: "statusClosed"
+};
+
+const RIDER_ORDER_STATUS_LABELS = {
+  accepted: "Accepted by rider",
+  preparing: "Preparing",
+  ready: "Ready for pickup",
+  picked_up: "Picked up",
+  out_for_delivery: "Out for delivery",
+  delivered: "Delivered"
+};
+
+const RIDER_OFFER_STATE_LABELS = {
+  offered: "Not accepted yet",
+  declined: "Rider declined",
+  timed_out: "No response · timed out"
+};
+
+const NOTIFICATION_TEMPLATES = [
+  { id: "morning", title: "Good morning 🌞", body: "Utho bestie! Aaj ka first tasty scene Nighters ke saath set karo 🍳" },
+  { id: "breakfast", title: "Breakfast ka mood? 🥪", body: "Subah ka hunger alert aa gaya 👀 Apna breakfast pick karo, baaki hum dekh lenge." },
+  { id: "midday", title: "Midday munchies 😋", body: "Kaam ke beech ek tasty break toh banta hai. Aaj kya khaane ka scene hai?" },
+  { id: "biryani", title: "Biryani calling 🍛", body: "Aaj cravings ko seen-zone mat karo. Biryani order karo, khush ho jao ✨" },
+  { id: "snack", title: "Snack o’clock? 🍟", body: "Thoda break, thoda bite, full vibe. Apna next snack yahan choose karo 😎" },
+  { id: "evening", title: "6 PM cravings are real 🌆", body: "Shaam ho gayi bestie—chai ke saath kuch yummy ho jaaye? ☕" },
+  { id: "rolls", title: "Roll into dinner 🌯", body: "Dinner ka decision pending? Ek solid roll se aaj ka scene sorted." },
+  { id: "late-night", title: "Late-night hunger? 🌙", body: "Raat ki cravings ko ignore karna is not the vibe 👀 Menu check karo." },
+  { id: "treat", title: "You deserve a treat 🍰", body: "Aaj ka little reward? Kuch delicious order karo—because why not ✨" },
+  { id: "mood", title: "Mood: something delicious 🤤", body: "Tum mood batao, Nighters menu ready hai. Aaj kis dish ka scene hai?" }
+];
+
+const LOGIN_PROVIDER_LABELS = {
+  email: "Email",
+  google: "Google",
+  phone: "Phone OTP",
+  apple: "Apple"
+};
+
+function getWhatsAppUrl(phone, name) {
+  let number = String(phone || "").replace(/\D/g, "");
+  if (number.length === 10) number = `91${number}`;
+  else if (number.startsWith("0") && number.length === 11) number = `91${number.slice(1)}`;
+  if (number.length < 10 || number.length > 15) return "";
+  const greeting = name ? `Hi ${name}, this is Nighters.` : "Hi, this is Nighters.";
+  return `https://wa.me/${number}?text=${encodeURIComponent(greeting)}`;
 }
 
-function pushKeyFromBase64(value) {
-  const padded = `${value}${"=".repeat((4 - value.length % 4) % 4)}`;
-  const bytes = window.atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
-  return Uint8Array.from(bytes, (character) => character.charCodeAt(0));
-}
-
-function itemSettlementPreview(baseValue, customerValue, exempt, commissionRate, riderRate) {
-  const base = Number(baseValue);
-  const customer = Number(customerValue);
-  if (!Number.isInteger(base) || base < 0 || !Number.isInteger(customer) || customer < base) {
-    return null;
-  }
-  const markup = exempt ? 0 : customer - base;
-  const commission = exempt ? 0 : Math.round(base * Number(commissionRate || 0) / 100);
-  const kitchen = base - commission;
-  const pool = commission + markup;
-  const rider = Math.round(pool * Number(riderRate || 0) / 100);
-  return { kitchen, rider, platform: pool - rider, commission, markup };
-}
-
-function PageViewsChart({ daily }) {
-  const width = 760;
-  const height = 280;
-  const left = 48;
-  const right = 18;
-  const top = 24;
-  const bottom = 44;
-  const maxVisits = Math.max(1, ...daily.map((item) => item.visits));
-  const graphWidth = width - left - right;
-  const graphHeight = height - top - bottom;
-  const points = daily.map((item, index) => ({
-    ...item,
-    x: left + (daily.length <= 1 ? graphWidth / 2 : (index * graphWidth) / (daily.length - 1)),
-    y: top + graphHeight * (1 - item.visits / maxVisits)
-  }));
-  const ticks = Array.from(new Set([0, Math.round(maxVisits / 2), maxVisits]));
-  const dateLabels = Array.from(new Set([0, Math.floor((daily.length - 1) / 2), daily.length - 1]));
-
-  return (
-    <div className="admin-analytics-chart">
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Daily page views over the last 14 days">
-        {ticks.map((value) => {
-          const y = top + graphHeight * (1 - value / maxVisits);
-          return (
-            <g key={value}>
-              <line x1={left} y1={y} x2={width - right} y2={y} />
-              <text x={left - 10} y={y + 4} textAnchor="end">{value}</text>
-            </g>
-          );
-        })}
-        <polyline points={points.map((point) => `${point.x},${point.y}`).join(" ")} />
-        {points.map((point) => (
-          <circle key={point.date} cx={point.x} cy={point.y} r="3">
-            <title>{point.date}: {point.visits} page views</title>
-          </circle>
-        ))}
-        {dateLabels.map((index) => {
-          const point = points[index];
-          return point ? (
-            <text key={point.date} x={point.x} y={height - 12} textAnchor="middle">
-              {point.date.slice(5).replace("-", "/")}
-            </text>
-          ) : null;
-        })}
-      </svg>
-    </div>
-  );
+function getIndiaDate() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 }
 
 export default function AdminPanel() {
   const [supabase, setSupabase] = useState(null);
   const [session, setSession] = useState(null);
-  const [orders, setOrders] = useState([]);
-  const [historyOrders, setHistoryOrders] = useState([]);
-  const [historyHasMore, setHistoryHasMore] = useState(false);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [orderActionId, setOrderActionId] = useState("");
-  const [menu, setMenu] = useState([]);
-  const [coupons, setCoupons] = useState([]);
-  const [minimumOrderTotalInr, setMinimumOrderTotalInr] = useState("99");
-  const [kitchenCommissionPercent, setKitchenCommissionPercent] = useState("30");
-  const [riderSharePercent, setRiderSharePercent] = useState("50");
-  const [platformSharePercent, setPlatformSharePercent] = useState("50");
-  const [riderAcceptanceTimeoutSeconds, setRiderAcceptanceTimeoutSeconds] = useState("120");
-  const [adminAlertIntervalSeconds, setAdminAlertIntervalSeconds] = useState("60");
-  const [restaurantOpen, setRestaurantOpen] = useState(true);
-  const [kitchenLatitude, setKitchenLatitude] = useState("22.6952336");
-  const [kitchenLongitude, setKitchenLongitude] = useState("75.8658768");
-  const [hisaab, setHisaab] = useState(null);
-  const [todayHisaab, setTodayHisaab] = useState(null);
-  const [hisaabDate, setHisaabDate] = useState(INDIA_DATE.format(new Date()));
-  const [liveMap, setLiveMap] = useState({ customers: [], riders: [] });
+  const [authReady, setAuthReady] = useState(false);
+  const [message, setMessage] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState("Dashboard");
+  const [summary, setSummary] = useState(null);
+  const [summaryError, setSummaryError] = useState("");
+  const [adminOrders, setAdminOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState("");
+  const [orderCancelTargetId, setOrderCancelTargetId] = useState("");
+  const [orderCancelReason, setOrderCancelReason] = useState("");
+  const [orderCancellingId, setOrderCancellingId] = useState("");
+  const [orderActionMessage, setOrderActionMessage] = useState("");
+  const [orderActionError, setOrderActionError] = useState("");
+  const [openMapOrderId, setOpenMapOrderId] = useState("");
+  const [earningsDate, setEarningsDate] = useState(getIndiaDate);
+  const [earningType, setEarningType] = useState("cafe");
+  const [earningsData, setEarningsData] = useState(null);
+  const [earningsLoading, setEarningsLoading] = useState(false);
+  const [earningsError, setEarningsError] = useState("");
+  const [settlementUpdatingOrderId, setSettlementUpdatingOrderId] = useState("");
+  const [pendingRiderPayoutOrder, setPendingRiderPayoutOrder] = useState(null);
+  const [pendingBulkSettlement, setPendingBulkSettlement] = useState("");
+  const [bulkSettlementUpdating, setBulkSettlementUpdating] = useState(false);
+  const [riders, setRiders] = useState([]);
+  const [ridersLoading, setRidersLoading] = useState(false);
+  const [ridersError, setRidersError] = useState("");
   const [staff, setStaff] = useState([]);
-  const [customers, setCustomers] = useState([]);
-  const [analytics, setAnalytics] = useState(null);
-  const [analyticsError, setAnalyticsError] = useState("");
-  const [analyticsBusy, setAnalyticsBusy] = useState(false);
+  const [staffLoading, setStaffLoading] = useState(false);
+  const [staffError, setStaffError] = useState("");
   const [staffEmail, setStaffEmail] = useState("");
   const [staffRole, setStaffRole] = useState("kitchen");
   const [newStaffEmail, setNewStaffEmail] = useState("");
   const [newStaffPassword, setNewStaffPassword] = useState("");
   const [newStaffRole, setNewStaffRole] = useState("kitchen");
-  const [creatingStaff, setCreatingStaff] = useState(false);
-  const [removingStaffId, setRemovingStaffId] = useState("");
-  const [prices, setPrices] = useState({});
-  const [customerPrices, setCustomerPrices] = useState({});
-  const [itemMarkups, setItemMarkups] = useState({});
-  const [descriptions, setDescriptions] = useState({});
-  const [menuNames, setMenuNames] = useState({});
-  const [menuCategories, setMenuCategories] = useState({});
-  const [menuSubcategories, setMenuSubcategories] = useState({});
-  const [uploadingImageId, setUploadingImageId] = useState(null);
-  const [couponDraft, setCouponDraft] = useState({
-    code: "",
-    discountType: "percent",
-    discountValue: "10",
-    minimumSubtotalInr: "0",
-    startsAt: "",
-    expiresAt: ""
-  });
-  const [editingCoupon, setEditingCoupon] = useState("");
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [staffSaving, setStaffSaving] = useState(false);
+  const [staffRemovalConfirmId, setStaffRemovalConfirmId] = useState("");
+  const [staffRemovingId, setStaffRemovingId] = useState("");
+  const [menuItems, setMenuItems] = useState([]);
+  const [menuLoading, setMenuLoading] = useState(false);
+  const [menuError, setMenuError] = useState("");
+  const [menuEditor, setMenuEditor] = useState(null);
+  const [menuSaving, setMenuSaving] = useState(false);
+  const [menuEditError, setMenuEditError] = useState("");
+  const [menuUpdatingItemId, setMenuUpdatingItemId] = useState("");
+  const [notificationSchedules, setNotificationSchedules] = useState([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [notificationsError, setNotificationsError] = useState("");
   const [notificationTitle, setNotificationTitle] = useState("");
   const [notificationBody, setNotificationBody] = useState("");
   const [notificationAudience, setNotificationAudience] = useState("customers");
-  const [sendingNotification, setSendingNotification] = useState(false);
+  const [notificationSending, setNotificationSending] = useState(false);
+  const [notificationResult, setNotificationResult] = useState("");
+  const [savingScheduleId, setSavingScheduleId] = useState("");
+  const [customers, setCustomers] = useState([]);
+  const [customersLoading, setCustomersLoading] = useState(false);
+  const [customersError, setCustomersError] = useState("");
 
   useEffect(() => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!url || !key) {
       setMessage("Admin access is not configured yet.");
-      return;
+      setAuthReady(true);
+      return undefined;
     }
+
     const client = createBrowserClient(url, key);
+    let active = true;
     setSupabase(client);
     client.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
       if (error) setMessage("Could not load the admin session.");
       setSession(data.session);
+      setAuthReady(true);
     });
-    const { data: listener } = client.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
-    return () => listener.subscription.unsubscribe();
+    const { data: listener } = client.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setAuthReady(true);
+    });
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
-  async function api(path, options = {}) {
-    const response = await fetch(path, {
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${session.access_token}`,
-        ...options.headers
-      },
-      cache: "no-store"
-    });
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.error || "Admin request failed.");
-    return body;
-  }
-
-  async function loadAdminData() {
-    if (session?.user.app_metadata?.role !== "admin") return;
-    const results = await Promise.allSettled([
-      api("/api/admin/orders?status=active"),
-      api("/api/admin/orders?status=history"),
-      api("/api/admin/menu"),
-      api("/api/admin/staff"),
-      api("/api/admin/customers"),
-      api("/api/admin/coupons"),
-      api("/api/admin/settings"),
-      api("/api/admin/analytics"),
-      api(`/api/admin/hisaab?date=${INDIA_DATE.format(new Date())}`),
-      api("/api/admin/live-map")
-    ]);
-    const errors = [];
-    const [orderResult, historyResult, menuResult, staffResult, customerResult, couponResult, settingsResult, analyticsResult, hisaabResult, mapResult] = results;
-    if (orderResult.status === "fulfilled") {
-      setOrders(orderResult.value.orders);
-    } else errors.push(`Orders: ${orderResult.reason.message}`);
-    if (historyResult.status === "fulfilled") {
-      setHistoryOrders((current) => mergeOrderPages(historyResult.value.orders, current));
-      setHistoryHasMore(historyResult.value.hasMore);
-    } else errors.push(`Order history: ${historyResult.reason.message}`);
-    if (menuResult.status === "fulfilled") {
-      const menuData = menuResult.value;
-      setMenu(menuData.items);
-      setPrices(Object.fromEntries(menuData.items.map((item) => [
-        item.id,
-        item.base_price_inr ?? item.price_inr ?? ""
-      ])));
-      setCustomerPrices(Object.fromEntries(menuData.items.map((item) => [
-        item.id,
-        item.display_price_inr ?? item.base_price_inr ?? item.price_inr ?? ""
-      ])));
-      setItemMarkups(Object.fromEntries(menuData.items.map((item) => {
-        const base = item.base_price_inr ?? item.price_inr ?? 0;
-        const display = item.commission_exempt
-          ? base
-          : item.display_price_inr ?? base;
-        return [item.id, Math.max(0, display - base)];
-      })));
-      setDescriptions(Object.fromEntries(menuData.items.map((item) => [item.id, item.description ?? ""])));
-      setMenuNames(Object.fromEntries(menuData.items.map((item) => [item.id, item.name ?? ""])));
-      setMenuCategories(Object.fromEntries(menuData.items.map((item) => [item.id, item.category ?? ""])));
-      setMenuSubcategories(Object.fromEntries(menuData.items.map((item) => [item.id, item.subcategory ?? ""])));
-    } else errors.push(`Menu: ${menuResult.reason.message}`);
-    if (staffResult.status === "fulfilled") setStaff(staffResult.value.staff);
-    else errors.push(`Staff: ${staffResult.reason.message}`);
-    if (customerResult.status === "fulfilled") setCustomers(customerResult.value.customers);
-    else errors.push(`Customers: ${customerResult.reason.message}`);
-    if (couponResult.status === "fulfilled") setCoupons(couponResult.value.coupons);
-    else errors.push(`Coupons: ${couponResult.reason.message}`);
-    if (settingsResult.status === "fulfilled") {
-      const settings = settingsResult.value;
-      setMinimumOrderTotalInr(String(settings.minimumOrderTotalInr));
-      setKitchenCommissionPercent(String(settings.kitchenCommissionPercent));
-      setRiderSharePercent(String(settings.riderSharePercent));
-      setPlatformSharePercent(String(settings.platformSharePercent));
-      setRiderAcceptanceTimeoutSeconds(String(settings.riderAcceptanceTimeoutSeconds));
-      setAdminAlertIntervalSeconds(String(settings.adminAlertIntervalSeconds));
-      setRestaurantOpen(settings.restaurantOpen);
-      setKitchenLatitude(String(settings.kitchenLatitude));
-      setKitchenLongitude(String(settings.kitchenLongitude));
-    } else errors.push(`Settings: ${settingsResult.reason.message}`);
-    if (analyticsResult.status === "fulfilled") {
-      setAnalytics(analyticsResult.value);
-      setAnalyticsError("");
-    } else {
-      setAnalyticsError(analyticsResult.reason.message);
-      errors.push(`Analytics: ${analyticsResult.reason.message}`);
-    }
-    if (hisaabResult.status === "fulfilled") {
-      setTodayHisaab(hisaabResult.value);
-      if (hisaabDate === INDIA_DATE.format(new Date())) setHisaab(hisaabResult.value);
-    }
-    else errors.push(`Hisaab: ${hisaabResult.reason.message}`);
-    if (mapResult.status === "fulfilled") setLiveMap(mapResult.value);
-    else errors.push(`Live map: ${mapResult.reason.message}`);
-    setMessage(errors.length ? `Some admin data could not be loaded. ${errors.join(" ")}` : "");
-  }
-
-  useEffect(() => { loadAdminData(); }, [session]);
-
   useEffect(() => {
-    if (session?.user.app_metadata?.role !== "admin") return;
-    api(`/api/admin/hisaab?date=${hisaabDate}`)
-      .then(setHisaab)
-      .catch((error) => setMessage(error.message));
-  }, [session, hisaabDate]);
-
-  async function refreshAnalytics() {
-    setAnalyticsBusy(true);
-    setAnalyticsError("");
-    try {
-      setAnalytics(await api("/api/admin/analytics"));
-    } catch (error) {
-      setAnalyticsError(error.message);
-    } finally {
-      setAnalyticsBusy(false);
+    if (session?.user.app_metadata?.role !== "admin" || activeSection !== "Dashboard") {
+      return undefined;
     }
-  }
 
-  async function loadOlderHistory() {
-    if (historyLoading || !historyHasMore) return;
-    setHistoryLoading(true);
-    try {
-      const result = await api(`/api/admin/orders?status=history&offset=${historyOrders.length}`);
-      setHistoryOrders((current) => mergeOrderPages(current, result.orders));
-      setHistoryHasMore(result.hasMore);
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      setHistoryLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    if (session?.user.app_metadata?.role !== "admin") return;
-    const refreshOrders = async () => {
-      const results = await Promise.allSettled([
-        api("/api/admin/orders?status=active"),
-        api("/api/admin/orders?status=history"),
-        api("/api/admin/staff")
-      ]);
-      const errors = [];
-      if (results[0].status === "fulfilled") setOrders(results[0].value.orders);
-      else errors.push(`Orders: ${results[0].reason.message}`);
-      if (results[1].status === "fulfilled") {
-        setHistoryOrders((current) => mergeOrderPages(results[1].value.orders, current));
-        setHistoryHasMore(results[1].value.hasMore);
+    let active = true;
+    const loadSummary = async () => {
+      try {
+        const response = await fetch("/api/admin/dashboard-summary", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store"
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not load dashboard counts.");
+        if (active) {
+          setSummary(body.summary);
+          setSummaryError("");
+        }
+      } catch (error) {
+        if (active) setSummaryError(error.message);
       }
-      else errors.push(`Order history: ${results[1].reason.message}`);
-      if (results[2].status === "fulfilled") setStaff(results[2].value.staff);
-      else errors.push(`Staff: ${results[2].reason.message}`);
-      if (errors.length) setMessage(errors.join(" "));
     };
-    const interval = window.setInterval(refreshOrders, 8000);
-    return () => window.clearInterval(interval);
-  }, [session]);
 
-  async function updateMenu(item) {
-    try {
-      const body = { id: item.id, active: item.active };
-      if (prices[item.id] !== "" && prices[item.id] !== null) {
-        body.basePriceInr = Number(prices[item.id]);
-        body.customerPriceInr = Number(customerPrices[item.id]);
-        body.markupInr = Number(itemMarkups[item.id]);
-        body.commissionExempt = item.commission_exempt === true;
-      } else if (item.quote_only) {
-        body.quoteOnly = true;
-      }
-      body.name = String(menuNames[item.id] ?? "").trim();
-      body.category = String(menuCategories[item.id] ?? "").trim();
-      body.subcategory = String(menuSubcategories[item.id] ?? "").trim();
-      body.description = String(descriptions[item.id] ?? "").trim();
-      const result = await api("/api/admin/menu", { method: "PATCH", body: JSON.stringify(body) });
-      setMenu((current) => current.map((entry) => entry.id === item.id ? result.item : entry));
-      setMessage(`${item.name} saved.`);
-      await loadAdminData();
-    } catch (error) {
-      setMessage(error.message);
+    void loadSummary();
+    const interval = window.setInterval(loadSummary, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [activeSection, session]);
+
+  useEffect(() => {
+    if (session?.user.app_metadata?.role !== "admin" || activeSection !== "Menu") {
+      return undefined;
     }
+
+    let active = true;
+    setMenuLoading(true);
+    const loadMenu = async () => {
+      try {
+        const response = await fetch("/api/admin/menu", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store"
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not load the menu.");
+        if (active) {
+          setMenuItems(body.items);
+          setMenuError("");
+        }
+      } catch (error) {
+        if (active) setMenuError(error.message);
+      } finally {
+        if (active) setMenuLoading(false);
+      }
+    };
+
+    void loadMenu();
+    const interval = window.setInterval(loadMenu, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [activeSection, session]);
+
+  useEffect(() => {
+    if (session?.user.app_metadata?.role !== "admin" || activeSection !== "Send notification") {
+      return undefined;
+    }
+
+    let active = true;
+    setNotificationsLoading(true);
+    const loadSchedules = async () => {
+      try {
+        const response = await fetch("/api/admin/notifications", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store"
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not load notification schedules.");
+        if (active) {
+          setNotificationSchedules(body.schedules);
+          setNotificationsError("");
+        }
+      } catch (error) {
+        if (active) setNotificationsError(error.message);
+      } finally {
+        if (active) setNotificationsLoading(false);
+      }
+    };
+
+    void loadSchedules();
+    return () => {
+      active = false;
+    };
+  }, [activeSection, session]);
+
+  useEffect(() => {
+    if (session?.user.app_metadata?.role !== "admin" || activeSection !== "User") {
+      return undefined;
+    }
+
+    let active = true;
+    setCustomersLoading(true);
+    const loadCustomers = async () => {
+      try {
+        const response = await fetch("/api/admin/customers", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store"
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not load users.");
+        if (active) {
+          setCustomers(body.customers);
+          setCustomersError("");
+        }
+      } catch (error) {
+        if (active) setCustomersError(error.message);
+      } finally {
+        if (active) setCustomersLoading(false);
+      }
+    };
+
+    void loadCustomers();
+    const interval = window.setInterval(loadCustomers, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [activeSection, session]);
+
+  useEffect(() => {
+    if (session?.user.app_metadata?.role !== "admin" || activeSection !== "Rider") {
+      return undefined;
+    }
+
+    let active = true;
+    setRidersLoading(true);
+    const loadRiders = async () => {
+      try {
+        const response = await fetch("/api/admin/riders/overview", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store"
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not load rider status.");
+        if (active) {
+          setRiders(body.riders);
+          setRidersError("");
+        }
+      } catch (error) {
+        if (active) setRidersError(error.message);
+      } finally {
+        if (active) setRidersLoading(false);
+      }
+    };
+
+    void loadRiders();
+    const interval = window.setInterval(loadRiders, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [activeSection, session]);
+
+  useEffect(() => {
+    if (session?.user.app_metadata?.role !== "admin" || activeSection !== "Staff") {
+      return undefined;
+    }
+
+    let active = true;
+    setStaffLoading(true);
+    const loadStaff = async () => {
+      try {
+        const response = await fetch("/api/admin/staff", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store"
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not load staff.");
+        if (active) {
+          setStaff(body.staff);
+          setStaffError("");
+        }
+      } catch (error) {
+        if (active) setStaffError(error.message);
+      } finally {
+        if (active) setStaffLoading(false);
+      }
+    };
+
+    void loadStaff();
+    const interval = window.setInterval(loadStaff, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [activeSection, session]);
+
+  useEffect(() => {
+    if (session?.user.app_metadata?.role !== "admin" || activeSection !== "Orders") {
+      return undefined;
+    }
+
+    let active = true;
+    setOrdersLoading(true);
+    const loadOrders = async () => {
+      try {
+        const response = await fetch("/api/admin/orders", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store"
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not load orders.");
+        if (active) {
+          setAdminOrders(body.orders);
+          setOrdersError("");
+        }
+      } catch (error) {
+        if (active) setOrdersError(error.message);
+      } finally {
+        if (active) setOrdersLoading(false);
+      }
+    };
+
+    void loadOrders();
+    const interval = window.setInterval(loadOrders, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [activeSection, session]);
+
+  useEffect(() => {
+    if (session?.user.app_metadata?.role !== "admin" || activeSection !== "Earnings") {
+      return undefined;
+    }
+
+    let active = true;
+    setEarningsLoading(true);
+    const loadEarnings = async () => {
+      try {
+        const response = await fetch(`/api/admin/earnings?date=${encodeURIComponent(earningsDate)}`, {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store"
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not load earnings.");
+        if (active) {
+          setEarningsData(body);
+          setEarningsError("");
+        }
+      } catch (error) {
+        if (active) setEarningsError(error.message);
+      } finally {
+        if (active) setEarningsLoading(false);
+      }
+    };
+
+    void loadEarnings();
+    const interval = window.setInterval(loadEarnings, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [activeSection, earningsDate, session]);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [menuOpen]);
+
+  async function signOut() {
+    const { error } = await supabase.auth.signOut();
+    if (error) setMessage("Could not sign out.");
   }
 
-  async function uploadMenuPhoto(item, event) {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
-    if (!session?.access_token) {
-      setMessage("Sign in again before uploading a menu photo.");
+  async function cancelAdminOrder(order) {
+    if (!session?.access_token || orderCancellingId) return;
+    const cancellationReason = orderCancelReason.trim();
+    if (cancellationReason.length < 3) {
+      setOrderActionError("Enter a cancellation reason (at least 3 characters).");
       return;
     }
 
-    setUploadingImageId(item.id);
+    setOrderCancellingId(order.id);
+    setOrderActionError("");
+    setOrderActionMessage("");
     try {
-      const imageUrl = await uploadMenuImage(file, session.access_token);
-      const result = await api("/api/admin/menu", {
+      const response = await fetch("/api/admin/orders", {
         method: "PATCH",
-        body: JSON.stringify({ id: item.id, imageUrl })
-      });
-      setMenu((current) => current.map((entry) =>
-        entry.id === item.id ? result.item : entry
-      ));
-      setMessage(`${item.name} photo updated.`);
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      setUploadingImageId(null);
-    }
-  }
-
-  async function removeMenuPhoto(item) {
-    if (!window.confirm(`Remove the photo for ${item.name}?`)) return;
-    setUploadingImageId(item.id);
-    try {
-      const result = await api("/api/admin/menu", {
-        method: "PATCH",
-        body: JSON.stringify({ id: item.id, imageUrl: null })
-      });
-      setMenu((current) => current.map((entry) =>
-        entry.id === item.id ? result.item : entry
-      ));
-      setMessage(`${item.name} photo removed.`);
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      setUploadingImageId(null);
-    }
-  }
-
-  async function saveCoupon(event) {
-    event.preventDefault();
-    try {
-      await api("/api/admin/coupons", {
-        method: editingCoupon ? "PATCH" : "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
         body: JSON.stringify({
-          ...couponDraft,
-          code: editingCoupon || couponDraft.code,
-          discountValue: Number(couponDraft.discountValue),
-          minimumSubtotalInr: Number(couponDraft.minimumSubtotalInr)
+          orderId: order.id,
+          status: "cancelled",
+          cancellationReason
         })
       });
-      setCouponDraft({
-        code: "",
-        discountType: "percent",
-        discountValue: "10",
-        minimumSubtotalInr: "0",
-        startsAt: "",
-        expiresAt: ""
-      });
-      setEditingCoupon("");
-      setMessage(editingCoupon ? "Coupon updated." : "Coupon created.");
-      await loadAdminData();
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not cancel this order.");
+      setAdminOrders((current) => current.map((item) =>
+        item.id === order.id ? { ...item, ...body.order, deliveryOtp: null } : item
+      ));
+      setOrderCancelTargetId("");
+      setOrderCancelReason("");
+      setOrderActionMessage(body.order.refund_status === "pending"
+        ? `${order.order_number} cancelled. Refund is pending.`
+        : `${order.order_number} cancelled.`);
+      if (body.notificationWarning) setOrderActionError(body.notificationWarning);
     } catch (error) {
-      setMessage(error.message);
+      setOrderActionError(error.message);
+    } finally {
+      setOrderCancellingId("");
     }
   }
 
-  async function saveMinimumOrder(event) {
-    event.preventDefault();
-    const minimum = Number(minimumOrderTotalInr);
-    const commission = Number(kitchenCommissionPercent);
-    const riderShare = Number(riderSharePercent);
-    const platformShare = Number(platformSharePercent);
-    const timeout = Number(riderAcceptanceTimeoutSeconds);
-    const alertInterval = Number(adminAlertIntervalSeconds);
-    const latitude = Number(kitchenLatitude);
-    const longitude = Number(kitchenLongitude);
-    if (!Number.isInteger(minimum) || minimum < 0 ||
-        !Number.isFinite(commission) || commission < 0 || commission > 100 ||
-        !Number.isFinite(riderShare) || !Number.isFinite(platformShare) ||
-        riderShare < 0 || platformShare < 0 || riderShare + platformShare !== 100 ||
-        !Number.isInteger(timeout) || timeout < 30 || timeout > 600 ||
-        !Number.isInteger(alertInterval) || alertInterval < 60 || alertInterval > 3600 ||
-        !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
-        !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
-      setMessage("Check the pricing, commission, payout split, and timeout values.");
-      return;
-    }
+  async function updateOrderSettlement(order, action) {
+    if (!session?.access_token || settlementUpdatingOrderId) return;
+    const riderPayout = action === "rider_payout";
+
+    setSettlementUpdatingOrderId(order.id);
+    setEarningsError("");
     try {
-      await api("/api/admin/settings", {
+      const response = await fetch("/api/admin/orders", {
         method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
         body: JSON.stringify({
-          minimumOrderTotalInr: minimum,
-          kitchenCommissionPercent: commission,
-          riderSharePercent: riderShare,
-          platformSharePercent: platformShare,
-          riderAcceptanceTimeoutSeconds: timeout,
-          adminAlertIntervalSeconds: alertInterval,
-          restaurantOpen,
-          kitchenLatitude: latitude,
-          kitchenLongitude: longitude
+          orderId: order.id,
+          ...(riderPayout
+            ? { riderPayoutAction: "mark_paid" }
+            : { settlementAction: action })
         })
       });
-      setMessage("Order, payout, alert, restaurant, and kitchen location settings saved.");
-      await loadAdminData();
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not update settlement.");
+      setEarningsData((current) => current && ({
+        ...current,
+        orders: current.orders.map((item) =>
+          item.id === order.id ? { ...item, ...result.order } : item
+        )
+      }));
     } catch (error) {
-      setMessage(error.message);
+      setEarningsError(error.message);
+    } finally {
+      setSettlementUpdatingOrderId("");
     }
   }
 
-  async function recordDailySettlement(recipient) {
+  async function settleEarningGroup(action, riderId = "") {
+    if (!session?.access_token || bulkSettlementUpdating || settlementUpdatingOrderId) return;
+    setBulkSettlementUpdating(true);
+    setEarningsError("");
     try {
-      await api("/api/admin/hisaab", {
+      const response = await fetch("/api/admin/earnings", {
         method: "PATCH",
-        body: JSON.stringify({ action: "settle", date: hisaab.summary.date, recipient })
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          date: earningsDate,
+          action,
+          ...(action === "settle_rider" ? { riderId } : {})
+        })
       });
-      setMessage(`${recipient[0].toUpperCase()}${recipient.slice(1)} daily settlement recorded.`);
-      await loadAdminData();
-    } catch (error) {
-      setMessage(error.message);
-    }
-  }
-
-  async function recordCodDeposit() {
-    try {
-      await api("/api/admin/hisaab", {
-        method: "PATCH",
-        body: JSON.stringify({ action: "deposit_cod", date: hisaab.summary.date })
-      });
-      setMessage("COD deposit recorded and cleared from the pending balance.");
-      await loadAdminData();
-    } catch (error) {
-      setMessage(error.message);
-    }
-  }
-
-  function editCoupon(coupon) {
-    const toLocalInput = (value) => {
-      if (!value) return "";
-      const date = new Date(value);
-      return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    };
-    setEditingCoupon(coupon.code);
-    setCouponDraft({
-      code: coupon.code,
-      discountType: coupon.discount_type,
-      discountValue: String(coupon.discount_value),
-      minimumSubtotalInr: String(coupon.minimum_subtotal_inr),
-      startsAt: toLocalInput(coupon.starts_at),
-      expiresAt: toLocalInput(coupon.expires_at)
-    });
-  }
-
-  async function toggleCoupon(coupon) {
-    try {
-      await api("/api/admin/coupons", {
-        method: "PATCH",
-        body: JSON.stringify({ code: coupon.code, active: !coupon.active })
-      });
-      await loadAdminData();
-    } catch (error) {
-      setMessage(error.message);
-    }
-  }
-
-  async function updateStatus(order, status) {
-    let rejectionReason = "";
-    if (status === "rejected") {
-      rejectionReason = window.prompt("Why is this order being rejected?")?.trim() || "";
-      if (rejectionReason.length < 3) {
-        setMessage("A rejection reason is required.");
-        await loadAdminData();
-        return;
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not settle this group.");
+      const updatedById = new Map((body.updatedOrders || []).map((order) => [order.id, order]));
+      setEarningsData((current) => current && ({
+        ...current,
+        orders: current.orders.map((order) => ({
+          ...order,
+          ...(updatedById.get(order.id) || {})
+        }))
+      }));
+      setPendingBulkSettlement("");
+      if (body.skippedCount) {
+        setEarningsError(`${body.skippedCount} order${body.skippedCount === 1 ? " was" : "s were"} updated elsewhere; review the refreshed totals.`);
       }
-    }
-    try {
-      const body = await api("/api/admin/orders", {
-        method: "PATCH",
-        body: JSON.stringify({ orderId: order.id, status, rejectionReason })
-      });
-      await loadAdminData();
-      setMessage(body.notificationWarning || "Order status saved.");
     } catch (error) {
-      setMessage(error.message);
+      setEarningsError(error.message);
+    } finally {
+      setBulkSettlementUpdating(false);
     }
   }
 
-  async function assignRole(event) {
+  async function assignStaffRole(event) {
     event.preventDefault();
+    if (!session?.access_token || staffSaving) return;
+    setStaffSaving(true);
+    setStaffError("");
     try {
-      await api("/api/admin/staff", {
+      const response = await fetch("/api/admin/staff", {
         method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
         body: JSON.stringify({ email: staffEmail, role: staffRole })
       });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not assign staff access.");
+      setStaff((current) => [
+        ...current.filter((member) => member.id !== body.staff.id),
+        body.staff
+      ]);
       setStaffEmail("");
-      setMessage(`Assigned ${staffRole} access to ${staffEmail}.`);
-      await loadAdminData();
     } catch (error) {
-      setMessage(error.message);
+      setStaffError(error.message);
+    } finally {
+      setStaffSaving(false);
     }
   }
 
   async function createStaffAccount(event) {
     event.preventDefault();
-    if (creatingStaff) return;
-
-    const email = newStaffEmail.trim().toLowerCase();
-    const role = newStaffRole;
-    setCreatingStaff(true);
-    setMessage("");
+    if (!session?.access_token || staffSaving) return;
+    setStaffSaving(true);
+    setStaffError("");
     try {
-      await api("/api/admin/staff", {
+      const response = await fetch("/api/admin/staff", {
         method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
         body: JSON.stringify({
-          email,
+          email: newStaffEmail,
           password: newStaffPassword,
-          role
+          role: newStaffRole
         })
       });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not create staff account.");
+      setStaff((current) => [...current, body.staff]);
       setNewStaffEmail("");
-      setNewStaffRole("kitchen");
-      setMessage(`Created ${role} account for ${email}.`);
-      await loadAdminData();
-    } catch (error) {
-      setMessage(error.message || "Could not create staff account.");
-    } finally {
       setNewStaffPassword("");
-      setCreatingStaff(false);
+      setNewStaffRole("kitchen");
+    } catch (error) {
+      setStaffError(error.message);
+    } finally {
+      setStaffSaving(false);
     }
   }
 
   async function removeStaffAccess(member) {
-    const roleLabel = member.role === "rider" ? "rider" : "kitchen";
-    if (!window.confirm(
-      `Remove ${roleLabel} access for ${member.email}? Their account and order history will remain, and they will have customer access.`
-    )) return;
-
-    setRemovingStaffId(member.id);
+    if (!session?.access_token || staffRemovingId) return;
+    setStaffRemovingId(member.id);
+    setStaffError("");
     try {
-      await api("/api/admin/staff", {
+      const response = await fetch("/api/admin/staff", {
         method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
         body: JSON.stringify({ userId: member.id })
       });
-      setMessage(`${roleLabel} access removed for ${member.email}. Their account and history were kept.`);
-      await loadAdminData();
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not remove staff access.");
+      setStaff((current) => current.filter((item) => item.id !== member.id));
+      setStaffRemovalConfirmId("");
     } catch (error) {
-      setMessage(error.message);
+      setStaffError(error.message);
     } finally {
-      setRemovingStaffId("");
+      setStaffRemovingId("");
     }
   }
 
-  async function assignRider(order, riderId) {
-    setOrderActionId(order.id);
-    try {
-      await api("/api/admin/orders", {
-        method: "PATCH",
-        body: JSON.stringify({ orderId: order.id, riderId: riderId || null })
-      });
-      await loadAdminData();
-      setMessage(riderId
-        ? "Manual rider offer sent; the rider must accept it."
-        : "Auto-assign enabled. The nearest available rider will receive an offer.");
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      setOrderActionId("");
-    }
+  function useNotificationTemplate(template) {
+    setNotificationTitle(template.title);
+    setNotificationBody(template.body);
+    setNotificationResult("");
   }
 
-  async function updateOrderStatus(order, status) {
-    const body = { orderId: order.id, status };
-    if (status === "accepted") {
-      const value = window.prompt("Estimated preparation time in minutes (5, 10, 15, or 17):", "15");
-      if (value === null) return;
-      body.prepMinutes = Number(value);
-    }
-    if (status === "rejected") {
-      const rejectionReason = window.prompt("Why is the kitchen rejecting this order?");
-      if (!rejectionReason?.trim()) return;
-      body.rejectionReason = rejectionReason.trim();
-    }
-
-    setOrderActionId(order.id);
-    try {
-      await api("/api/admin/orders", {
-        method: "PATCH",
-        body: JSON.stringify(body)
-      });
-      await loadAdminData();
-      setMessage(`Order ${order.order_number} updated to ${status.replaceAll("_", " ")}.`);
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      setOrderActionId("");
-    }
-  }
-
-  function mergeChangedOrder(updatedOrder) {
-    setOrders((current) => current.map((order) =>
-      order.id === updatedOrder.id ? { ...order, ...updatedOrder } : order
-    ));
-    setHistoryOrders((current) => current.map((order) =>
-      order.id === updatedOrder.id ? { ...order, ...updatedOrder } : order
-    ));
-  }
-
-  async function updateRefund(order, action) {
-    const value = window.prompt(action === "processed"
-      ? "Enter the payment provider's refund reference:"
-      : "Why did the refund fail?");
-    if (!value?.trim()) return;
-    try {
-      const result = await api("/api/admin/orders", {
-        method: "PATCH",
-        body: JSON.stringify({
-          orderId: order.id,
-          refundAction: action,
-          ...(action === "processed" ? { reference: value.trim() } : { note: value.trim() })
-        })
-      });
-      mergeChangedOrder(result.order);
-      await loadAdminData();
-      setMessage(action === "processed" ? "Refund marked as issued." : "Refund marked as failed.");
-    } catch (error) {
-      setMessage(error.message);
-    }
-  }
-
-  async function updateSettlement(order, action) {
-    try {
-      const result = await api("/api/admin/orders", {
-        method: "PATCH",
-        body: JSON.stringify({ orderId: order.id, settlementAction: action })
-      });
-      mergeChangedOrder(result.order);
-      await loadAdminData();
-      setMessage(action === "cash_received"
-        ? "COD cash receipt recorded."
-        : "Kitchen settlement recorded.");
-    } catch (error) {
-      setMessage(error.message);
-    }
-  }
-
-  async function updateRiderPayout(order) {
-    if (!window.confirm(`Confirm you paid ₹${order.rider_earning_inr ?? 29} to the rider for this order?`)) return;
-    try {
-      const result = await api("/api/admin/orders", {
-        method: "PATCH",
-        body: JSON.stringify({ orderId: order.id, riderPayoutAction: "mark_paid" })
-      });
-      mergeChangedOrder(result.order);
-      await loadAdminData();
-      setMessage(`₹${order.rider_earning_inr ?? 29} rider payout recorded.`);
-    } catch (error) {
-      setMessage(error.message);
-    }
-  }
-
-  async function enableAdminAlerts() {
-    try {
-      if (!("Notification" in window)) throw new Error("This browser does not support notifications.");
-      const permission = Notification.permission === "default"
-        ? await Notification.requestPermission()
-        : Notification.permission;
-      if (permission !== "granted") throw new Error("Allow notifications in browser settings to receive overdue-order alerts.");
-      const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-      if (!publicKey || !("PushManager" in window) || !("serviceWorker" in navigator)) {
-        throw new Error("Web Push is unavailable or not configured on this device.");
-      }
-      await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
-      const registration = await navigator.serviceWorker.ready;
-      let subscription = await registration.pushManager.getSubscription();
-      if (!subscription) {
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: pushKeyFromBase64(publicKey)
-        });
-      }
-      await api("/api/staff/push-subscription", {
-        method: "POST",
-        body: JSON.stringify({ subscription: subscription.toJSON() })
-      });
-      setMessage("Admin push alerts are enabled.");
-    } catch (error) {
-      setMessage(error.message || "Could not enable admin alerts.");
-    }
-  }
-
-  async function sendAppNotification(event) {
+  async function sendNotification(event) {
     event.preventDefault();
-    setSendingNotification(true);
+    if (!session?.access_token) return;
+
+    setNotificationSending(true);
+    setNotificationResult("");
+    setNotificationsError("");
     try {
-      const result = await api("/api/admin/notifications", {
+      const response = await fetch("/api/admin/notifications", {
         method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
         body: JSON.stringify({
           title: notificationTitle,
           body: notificationBody,
           audience: notificationAudience
         })
       });
-      setMessage(result.message);
-      if (result.sent) {
-        setNotificationTitle("");
-        setNotificationBody("");
-      }
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not send this notification.");
+      setNotificationResult(result.message);
     } catch (error) {
-      setMessage(error.message);
+      setNotificationsError(error.message);
     } finally {
-      setSendingNotification(false);
+      setNotificationSending(false);
     }
   }
 
-  async function signOut() {
-    const { error } = await supabase.auth.signOut();
-    if (error) setMessage(error.message);
-  }
+  async function saveNotificationSchedule(schedule) {
+    if (!session?.access_token || savingScheduleId) return;
 
-  async function refreshAdminSession() {
-    setBusy(true);
-    const { data, error } = await supabase.auth.refreshSession();
-    if (error) {
-      setMessage(error.message);
-    } else {
-      setSession(data.session);
-      setMessage(data.session?.user.app_metadata?.role === "admin"
-        ? "Admin access refreshed."
-        : "Session refreshed, but this account still has no admin role.");
+    setSavingScheduleId(schedule.id);
+    setNotificationsError("");
+    setNotificationResult("");
+    try {
+      const response = await fetch("/api/admin/notifications", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          id: schedule.id,
+          sendTime: schedule.send_time.slice(0, 5),
+          title: schedule.title,
+          body: schedule.body,
+          active: schedule.active
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not save this schedule.");
+      setNotificationSchedules((current) => current.map((item) =>
+        item.id === result.schedule.id ? result.schedule : item
+      ));
+      setNotificationResult(`${schedule.label} schedule saved.`);
+    } catch (error) {
+      setNotificationsError(error.message);
+    } finally {
+      setSavingScheduleId("");
     }
-    setBusy(false);
   }
 
-  const isAdmin = session?.user.app_metadata?.role === "admin";
-  const allOrders = [...orders, ...historyOrders];
-  const todayInIndia = INDIA_DATE.format(new Date());
-  const todayOrders = allOrders.filter((order) =>
-    INDIA_DATE.format(new Date(order.created_at)) === todayInIndia
-  );
-  const todaySales = todayHisaab?.summary?.foodSalesInr ??
-    todayOrders.filter((order) => order.status === "delivered").reduce((sum, order) => sum + order.total_inr, 0);
-  const todayCommission = todayHisaab?.summary?.commissionInr ??
-    todayOrders.reduce((sum, order) => sum + Number(order.commission_inr || 0), 0);
-  const todayDeliveryFees = todayHisaab?.summary?.deliveryFeeInr ??
-    todayOrders.reduce((sum, order) => sum + Number(order.delivery_fee_inr || 0), 0);
-  const pendingOrderCount = orders.length;
-  const onlineRiderCount = staff.filter((member) => member.role === "rider" && member.online).length;
-  const menuGroups = Array.from(menu.reduce((groups, item) => {
-    const category = item.category || "Other";
-    if (!groups.has(category)) groups.set(category, []);
-    groups.get(category).push(item);
+  function openMenuEditor(item) {
+    const basePrice = item.base_price_inr ?? item.price_inr ?? "";
+    const displayPrice = item.display_price_inr ?? item.price_inr ?? basePrice;
+    setMenuEditError("");
+    setMenuEditor({
+      item,
+      basePrice,
+      markup: item.commission_exempt === true || item.quote_only
+        ? "0"
+        : String(Math.max(0, Number(displayPrice || 0) - Number(basePrice || 0))),
+      description: item.description || "",
+      quoteOnly: item.quote_only === true,
+      imageFile: null
+    });
+  }
+
+  async function saveMenuEdit(event) {
+    event.preventDefault();
+    if (!menuEditor || !session?.access_token) return;
+
+    const basePrice = Number(menuEditor.basePrice);
+    if (!menuEditor.quoteOnly && (!Number.isInteger(basePrice) || basePrice < 0)) {
+      setMenuEditError("Enter a non-negative whole-number base price.");
+      return;
+    }
+    const markup = Number(menuEditor.markup);
+    if (!menuEditor.quoteOnly && menuEditor.item.commission_exempt !== true &&
+        (!Number.isInteger(markup) || markup < 0)) {
+      setMenuEditError("Enter a non-negative whole-number markup.");
+      return;
+    }
+
+    setMenuSaving(true);
+    setMenuEditError("");
+    try {
+      const imageUrl = menuEditor.imageFile
+        ? await uploadMenuImage(menuEditor.imageFile, session.access_token)
+        : undefined;
+      const response = await fetch("/api/admin/menu", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          id: menuEditor.item.id,
+          description: menuEditor.description,
+          quoteOnly: menuEditor.quoteOnly,
+          ...(menuEditor.quoteOnly ? {} : {
+            basePriceInr: basePrice,
+            markupInr: menuEditor.item.commission_exempt === true ? 0 : markup
+          }),
+          ...(imageUrl ? { imageUrl } : {})
+        })
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not update this menu item.");
+      setMenuItems((items) => items.map((item) => item.id === body.item.id ? body.item : item));
+      setMenuEditor(null);
+    } catch (error) {
+      setMenuEditError(error.message);
+    } finally {
+      setMenuSaving(false);
+    }
+  }
+
+  async function toggleMenuItemActive(item) {
+    if (!session?.access_token || menuUpdatingItemId) return;
+    setMenuUpdatingItemId(item.id);
+    setMenuError("");
+    try {
+      const response = await fetch("/api/admin/menu", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({ id: item.id, active: !item.active })
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not update item availability.");
+      setMenuItems((items) => items.map((current) => current.id === body.item.id ? body.item : current));
+    } catch (error) {
+      setMenuError(error.message);
+    } finally {
+      setMenuUpdatingItemId("");
+    }
+  }
+
+  const earningsOrders = earningsData?.orders || [];
+  const cafeOrdersPending = earningsOrders.filter((order) => order.kitchen_settlement_status !== "settled");
+  const cafeSettlementTotal = earningsOrders.reduce((sum, order) => sum + order.cafe_earning_inr, 0);
+  const cafeSettledTotal = earningsOrders
+    .filter((order) => order.kitchen_settlement_status === "settled")
+    .reduce((sum, order) => sum + order.cafe_earning_inr, 0);
+  const cafePendingTotal = cafeOrdersPending.reduce((sum, order) => sum + order.cafe_earning_inr, 0);
+  const cafeBlockedCount = cafeOrdersPending.filter((order) =>
+    order.payment_method === "cod"
+      ? order.cod_cash_status !== "received_by_admin" || order.payment_status !== "not_required"
+      : order.payment_method !== "razorpay" || order.payment_status !== "paid"
+  ).length;
+  const riderSettlementGroups = Array.from(earningsOrders.reduce((groups, order) => {
+    const key = order.assigned_rider_id || "unassigned";
+    const group = groups.get(key) || {
+      id: order.assigned_rider_id,
+      email: order.assigned_rider_email || "Unassigned",
+      orders: []
+    };
+    group.orders.push(order);
+    groups.set(key, group);
     return groups;
-  }, new Map()));
+  }, new Map()).values()).map((group) => ({
+    ...group,
+    total: group.orders.reduce((sum, order) => sum + order.rider_earning_inr, 0),
+    settled: group.orders
+      .filter((order) => order.rider_payout_status === "paid")
+      .reduce((sum, order) => sum + order.rider_earning_inr, 0),
+    pending: group.orders
+      .filter((order) => order.rider_payout_status !== "paid")
+      .reduce((sum, order) => sum + order.rider_earning_inr, 0),
+    pendingOrders: group.orders.filter((order) => order.rider_payout_status !== "paid")
+  }));
 
-  function renderOrderCard(order, isHistory = false) {
+  if (!authReady) return null;
+
+  if (!session) {
     return (
-      <article
-        className={`portal-card admin-order-card ${isHistory ? "admin-order-history-card" : ""}`}
-        key={order.id}
-      >
-        <div className="admin-order-heading">
-          <div>
-            <div className="admin-order-title">
-              <strong>{order.order_number}</strong>
-              <span className={`admin-order-status admin-order-status-${order.status}`}>
-                {order.status.replaceAll("_", " ")}
-              </span>
-            </div>
-            <p className="portal-muted">{order.customer_name} · {order.customer_phone}</p>
-            {isHistory && (
-              <p className="portal-muted">
-                Placed {new Date(order.created_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
-              </p>
-            )}
-          </div>
-          <strong className="admin-order-total">₹{order.total_inr}</strong>
-        </div>
-        {order.status === "placed" && Date.now() - new Date(order.created_at).getTime() >= 120000 &&
-          <p className="portal-error">Kitchen has not acknowledged this order for over two minutes.</p>}
-        {["accepted", "preparing"].includes(order.status) && order.estimated_ready_at &&
-          Date.parse(order.estimated_ready_at) <= Date.now() &&
-          <p className="portal-error">Kitchen preparation is past the estimated ready time.</p>}
-        {["accepted", "preparing", "ready"].includes(order.status) && !order.assigned_rider_id &&
-          <p className="portal-error">No rider has accepted yet. Offers retry automatically and admins are alerted after a timeout or when no rider is available.</p>}
-        {order.status === "out_for_delivery" && order.deliveryOtp &&
-          <p className="portal-success">Delivery for <strong>{order.customer_name}</strong> · OTP · <strong>{order.deliveryOtp}</strong></p>}
-        <p>{order.delivery_address}</p>
-        <p className="portal-muted">{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</p>
-        {order.coupon_code && <p className="portal-success">Coupon {order.coupon_code} · discount ₹{order.discount_inr}</p>}
-        {order.rejection_reason && <p className="portal-error">Rejection: {order.rejection_reason}</p>}
-        {order.refund_status === "pending" && <p className="portal-error">Refund pending</p>}
-        {order.refund_status === "processed" &&
-          <p className="portal-success">Refund issued · reference {order.refund_reference}</p>}
-        {order.refund_status === "failed" &&
-          <p className="portal-error">Refund failed: {order.refund_note}</p>}
-        {order.payment_method === "cod" && (
-          <>
-            <p>COD cash handover: {order.cod_cash_status === "received_by_admin"
-              ? `Received by admin${order.cod_cash_received_at ? ` · ${new Date(order.cod_cash_received_at).toLocaleString()}` : ""}`
-              : order.cod_cash_status === "received_by_rider" ? "Collected by rider · pending admin deposit"
-              : order.cod_cash_status === "pending_rider" ? "Pending from rider" : "Not recorded (legacy order)"}</p>
-          </>
-        )}
-        {order.payment_method === "razorpay" && <p>Payment: {order.payment_status}</p>}
-        {order.status === "delivered" && order.assigned_rider_id && (
-          <>
-            <p>Rider earning: ₹{order.rider_earning_inr ?? 29} · payout {order.rider_payout_status || "pending"}</p>
-          </>
-        )}
-        <p>Kitchen settlement: {order.kitchen_settlement_status === "settled"
-          ? `Settled${order.kitchen_settled_at ? ` · ${new Date(order.kitchen_settled_at).toLocaleString()}` : ""}`
-          : order.kitchen_settlement_status === "pending" ? "Pending" : "Not recorded (legacy order)"}</p>
-        {!isHistory && ["placed", "accepted", "preparing"].includes(order.status) && (
-          <div className="admin-order-actions">
-            {order.status === "placed" && (
-              <>
-                <button disabled={orderActionId === order.id} onClick={() => updateOrderStatus(order, "accepted")}>
-                  Accept order
-                </button>
-                <button className="admin-button-secondary" disabled={orderActionId === order.id} onClick={() => updateOrderStatus(order, "rejected")}>
-                  Reject order
-                </button>
-              </>
-            )}
-            {order.status === "accepted" && (
-              <button disabled={orderActionId === order.id} onClick={() => updateOrderStatus(order, "preparing")}>
-                Start preparing
-              </button>
-            )}
-            {order.status === "preparing" && (
-              <button disabled={orderActionId === order.id} onClick={() => updateOrderStatus(order, "ready")}>
-                Mark ready
-              </button>
-            )}
-          </div>
-        )}
-        {!isHistory && ["accepted", "preparing", "ready"].includes(order.status) && (
-          <label className="admin-order-status-control admin-rider-assignment">
-            Rider assignment
-            <select
-              value={order.assigned_rider_id || ""}
-              disabled={orderActionId === order.id}
-              onChange={(event) => assignRider(order, event.target.value)}
-            >
-              <option value="">Auto-assign · broadcast until a rider accepts</option>
-              {staff.filter((member) => member.role === "rider" &&
-                (member.available || member.id === order.assigned_rider_id)
-              ).map((rider) => (
-                <option key={rider.id} value={rider.id}>
-                  {rider.email}{rider.available ? " · can accept next order" : " · current offer/assignment"}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </article>
+      <main className="portal admin-panel">
+        <section className="portal-card">
+          {supabase
+            ? <PasswordLogin supabase={supabase} onMessage={setMessage} />
+            : <p>{message || "Admin access is not configured yet."}</p>}
+          {supabase && message && <p role="status" className="portal-muted">{message}</p>}
+        </section>
+      </main>
+    );
+  }
+
+  if (session.user.app_metadata?.role !== "admin") {
+    return (
+      <main className="portal admin-panel">
+        <section className="portal-card">
+          <p>This account does not have the Nighters admin role.</p>
+          <button disabled={!supabase} onClick={signOut}>Sign out</button>
+          {message && <p role="status" className="portal-muted">{message}</p>}
+        </section>
+      </main>
     );
   }
 
   return (
-    <main className="portal admin-panel">
-      <a href="/">← Back to Nighters</a>
-      <h1>Nighters admin</h1>
-      {!session ? (
-        <section className="portal-card">
-          <p>Sign in with your admin email and password. Only accounts assigned the admin role can manage the app.</p>
-          <PasswordLogin supabase={supabase} onMessage={setMessage} />
-        </section>
-      ) : !isAdmin ? (
-        <section className="portal-card">
-          <p>This account does not have the Nighters admin role.</p>
-          <button disabled={busy || !supabase} onClick={refreshAdminSession}>Refresh admin access</button>
-          <button onClick={signOut}>Sign out</button>
-        </section>
-      ) : (
-        <>
-          <section className="portal-card portal-row">
-            <button onClick={signOut}>Sign out</button>
-          </section>
-          <section className="portal-card">
-            <h2>Admin alerts</h2>
-            <p className="portal-muted">Enable Web Push for kitchen orders without an acknowledgement, or rider offers that remain unanswered after two minutes.</p>
-            <button onClick={enableAdminAlerts}>Enable admin alerts</button>
-          </section>
-          <section className="portal-card" id="admin-notifications">
-            <h2>Send app notification</h2>
-            <p className="portal-muted">Send a push notification to registered Nighters Android app devices.</p>
-            <form className="portal-form" onSubmit={sendAppNotification}>
-              <input
-                type="text"
-                required
-                minLength={2}
-                maxLength={80}
-                value={notificationTitle}
-                onChange={(event) => setNotificationTitle(event.target.value)}
-                placeholder="Notification title"
-                aria-label="Notification title"
-              />
-              <textarea
-                required
-                minLength={2}
-                maxLength={240}
-                value={notificationBody}
-                onChange={(event) => setNotificationBody(event.target.value)}
-                placeholder="Write a short message"
-                aria-label="Notification message"
-              />
-              <select
-                value={notificationAudience}
-                onChange={(event) => setNotificationAudience(event.target.value)}
-                aria-label="Notification audience"
-              >
-                <option value="customers">Customers</option>
-                <option value="staff">Kitchen and riders</option>
-                <option value="everyone">Everyone</option>
-              </select>
-              <button type="submit" disabled={sendingNotification}>
-                {sendingNotification ? "Sending…" : "Send notification"}
-              </button>
-            </form>
-          </section>
-          <nav className="admin-nav" aria-label="Admin sections">
-            <a href="#admin-dashboard">Dashboard</a>
-            <a href="#admin-orders">Orders</a>
-            <a href="#admin-menu">Menu</a>
-            <a href="#admin-notifications">Notifications</a>
-            <a href="#admin-restaurants">Restaurants</a>
-            <a href="#admin-hisaab">Hisaab</a>
-            <a href="#admin-staff">Staff</a>
-            <a href="#admin-settings">Settings</a>
-          </nav>
-            <section className="admin-dashboard" id="admin-dashboard">
-              <header className="admin-dashboard-heading">
-                <div><p className="portal-muted">Tonight's operations</p><h2>Restaurant dashboard</h2></div>
-                <span className={`admin-open-status ${restaurantOpen ? "is-open" : "is-closed"}`}>
-                  {restaurantOpen ? "● Open tonight" : "● Closed"}
-                </span>
-              </header>
-            </section>
-            <section className="portal-stats" aria-label="Today's operations">
-              <article className="portal-card"><span>Orders today</span><strong>{hisaab?.summary?.orders ?? todayOrders.length}</strong></article>
-              <article className="portal-card"><span>Food sales today</span><strong>₹{todaySales}</strong></article>
-              <article className="portal-card"><span>Commission today</span><strong>₹{todayCommission}</strong></article>
-              <article className="portal-card"><span>Delivery fee today</span><strong>₹{todayDeliveryFees}</strong></article>
-          </section>
-          <details className="admin-section" id="admin-analytics">
-            <summary className="admin-section-summary">
-              <span><strong>Site analytics</strong><small>Page views by day and page · last 14 days</small></span>
-              <span className="admin-section-count">{analytics ? `${analytics.total} page views` : "Loading analytics"}</span>
-            </summary>
-            <section className="admin-section-content">
-              {analyticsError && <p className="portal-error" role="status">{analyticsError}</p>}
-              {analytics ? (
-                <>
-                  <div className="portal-stats admin-analytics-stats">
-                    <article className="portal-card"><span>Page views · 14 days</span><strong>{analytics.total}</strong></article>
-                    <article className="portal-card"><span>Home page views · 14 days</span><strong>{analytics.pages.find((page) => page.path === "/")?.visits || 0}</strong></article>
-                    <article className="portal-card"><span>Pages visited</span><strong>{analytics.pages.length}</strong></article>
-                  </div>
-                  <article className="portal-card admin-analytics-card">
-                    <div className="portal-row">
-                      <strong>Daily page views</strong>
-                      <button disabled={analyticsBusy} onClick={refreshAnalytics}>
-                        {analyticsBusy ? "Refreshing…" : "Refresh"}
-                      </button>
-                    </div>
-                    <PageViewsChart daily={analytics.daily} />
-                  </article>
-                  <article className="portal-card">
-                    <h3>Page visits</h3>
-                    <div className="admin-analytics-pages">
-                      {analytics.pages.map((page) => (
-                        <div className="portal-row" key={page.path}>
-                          <span>{page.path === "/" ? "Home" : page.path}</span>
-                          <strong>{page.visits}</strong>
-                        </div>
-                      ))}
-                      {!analytics.pages.length && <p className="portal-muted">No page views recorded yet.</p>}
-                    </div>
-                  </article>
-                </>
-              ) : !analyticsError ? (
-                <p className="portal-muted">Loading page analytics…</p>
-              ) : (
-                <button disabled={analyticsBusy} onClick={refreshAnalytics}>Retry analytics</button>
-              )}
-            </section>
-          </details>
-          <details className="admin-section" id="admin-orders" open>
-            <summary className="admin-section-summary">
-              <span><strong>Active orders</strong><small>Orders that still need fulfillment or admin action</small></span>
-              <span className="admin-section-count">{pendingOrderCount} active</span>
-            </summary>
-            <section className="portal-list admin-section-content">
-              {orders.map((order) => renderOrderCard(order))}
-              {!orders.length && <p className="portal-muted">No active orders right now. Closed orders are in Order history.</p>}
-            </section>
-          </details>
-          <details className="admin-section" id="admin-order-history">
-            <summary className="admin-section-summary">
-              <span><strong>Order history</strong><small>Delivered, rejected, and cancelled orders · payment follow-up remains available</small></span>
-              <span className="admin-section-count">{historyOrders.length} loaded{historyHasMore ? " · more available" : ""}</span>
-            </summary>
-            <section className="portal-list admin-section-content">
-              {historyOrders.map((order) => renderOrderCard(order, true))}
-              {!historyOrders.length && <p className="portal-muted">No closed orders yet.</p>}
-              {historyHasMore && (
-                <button
-                  className="admin-button-secondary admin-history-load-more"
-                  disabled={historyLoading}
-                  onClick={loadOlderHistory}
-                >
-                  {historyLoading ? "Loading…" : "Load older orders"}
-                </button>
-              )}
-            </section>
-          </details>
-          <details className="admin-section" id="admin-customers">
-            <summary className="admin-section-summary">
-              <span><strong>Customers</strong><small>Customer accounts and profile details</small></span>
-              <span className="admin-section-count">{customers.length} accounts</span>
-            </summary>
-            <section className="portal-list admin-section-content">
-              {customers.map((customer) => (
-                <article className="portal-card" key={customer.id}>
-                  <strong>{customer.name || "Name not set"}</strong>
-                  {customer.username && <p className="portal-muted">@{customer.username}</p>}
-                  {customer.email && <p>{customer.email}</p>}
-                  {customer.phone && <p>{customer.phone}</p>}
-                  {(customer.age !== null && customer.age !== undefined) && <p className="portal-muted">Age: {customer.age}</p>}
-                  {customer.provider && <p className="portal-muted">Sign-in: {customer.provider}</p>}
+    <>
+      <main className="portal admin-panel" aria-label="Admin dashboard">
+        {message && <p role="status" className="portal-error">{message}</p>}
+        {activeSection === "Dashboard" ? (
+          <section className={styles.dashboard}>
+            <h1>Dashboard</h1>
+            <div className={styles.summaryCards}>
+              {[
+                ["Total orders", summary?.totalOrders],
+                ["Current orders", summary?.currentOrders],
+                ["Delivered orders", summary?.deliveredOrders]
+              ].map(([label, count]) => (
+                <article className={styles.summaryCard} key={label}>
+                  <span>{label}</span>
+                  <strong>{count ?? (summaryError ? "—" : "Loading…")}</strong>
                 </article>
               ))}
-              {!customers.length && <p className="portal-muted">No customer accounts found yet.</p>}
-            </section>
-          </details>
-          <details className="admin-section" id="admin-menu" open>
-            <summary className="admin-section-summary">
-              <span><strong>Menu &amp; prices</strong><small>Expand a category to edit item pricing and availability</small></span>
-              <span className="admin-section-count">{menu.length} items · {menuGroups.length} categories</span>
-            </summary>
-            <div className="admin-section-content admin-menu-groups">
-              {menuGroups.map(([category, items]) => (
-                <details className="admin-menu-category" key={category}>
-                  <summary>
-                    <strong>{category}</strong>
-                    <span>{items.length} items</span>
-                  </summary>
-                  <section className="admin-menu-items">
-                    {items.map((item) => (
-                      <article className="portal-card admin-menu-item" key={item.id}>
-                        <div className="portal-form admin-menu-fields">
-                          <input
-                            aria-label={`Name for ${item.name}`}
-                            value={menuNames[item.id] ?? ""}
-                            onChange={(event) => setMenuNames({ ...menuNames, [item.id]: event.target.value })}
-                            placeholder="Item name"
-                          />
-                          <input
-                            aria-label={`Category for ${item.name}`}
-                            value={menuCategories[item.id] ?? ""}
-                            onChange={(event) => setMenuCategories({ ...menuCategories, [item.id]: event.target.value })}
-                            placeholder="Category"
-                          />
-                          <input
-                            aria-label={`Subcategory for ${item.name}`}
-                            value={menuSubcategories[item.id] ?? ""}
-                            onChange={(event) => setMenuSubcategories({ ...menuSubcategories, [item.id]: event.target.value })}
-                            placeholder="Subcategory"
-                          />
-                          <textarea
-                            aria-label={`Description for ${item.name}`}
-                            value={descriptions[item.id] ?? ""}
-                            onChange={(event) => setDescriptions({ ...descriptions, [item.id]: event.target.value })}
-                            placeholder="Food description"
-                            maxLength={500}
-                          />
-                        </div>
-                        <div className="admin-menu-photo">
-                          {item.image_url
-                            ? <img src={item.image_url} alt="" loading="lazy" />
-                            : <span className="portal-muted">No photo</span>}
-                          <label>
-                            {uploadingImageId === item.id ? "Uploading…" : "Upload photo"}
-                            <input
-                              type="file"
-                              accept="image/jpeg,image/png,image/webp,image/avif"
-                              disabled={Boolean(uploadingImageId)}
-                              onChange={(event) => uploadMenuPhoto(item, event)}
-                            />
-                          </label>
-                          {item.image_url && (
+            </div>
+            {summaryError && <p role="status" className="portal-error">{summaryError}</p>}
+          </section>
+        ) : activeSection === "Orders" ? (
+          <section className={styles.orders}>
+            <h1>Orders</h1>
+            {ordersError && <p role="status" className="portal-error">{ordersError}</p>}
+            {orderActionError && <p role="alert" className="portal-error">{orderActionError}</p>}
+            {orderActionMessage && <p role="status" className="portal-success">{orderActionMessage}</p>}
+            {ordersLoading && !adminOrders.length
+              ? <p className="portal-muted">Loading orders…</p>
+              : adminOrders.length
+                ? adminOrders.map((order) => {
+                  const hasLocation = Number.isFinite(order.delivery_latitude) &&
+                    Number.isFinite(order.delivery_longitude);
+                  const statusLabel = ORDER_STATUS_LABELS[order.status] ||
+                    order.status.replaceAll("_", " ");
+                  return (
+                    <article className={`portal-card ${styles.orderCard}`} key={order.id}>
+                      <div className={styles.orderHeading}>
+                        <h2>{order.order_number}</h2>
+                        <span
+                          className={`${styles.statusBadge} ${styles[ORDER_STATUS_CLASSES[order.status]] || ""}`}
+                          aria-label={`Order status: ${statusLabel}`}
+                        >
+                          {statusLabel}
+                        </span>
+                      </div>
+                      <p><strong>{order.customer_name}</strong>{order.customer_phone ? ` · ${order.customer_phone}` : ""}</p>
+                      <p>{order.delivery_address}</p>
+                      <p className="portal-muted">
+                        ₹{order.total_inr} · {order.payment_method || "Payment not listed"} ·{" "}
+                        {new Date(order.created_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
+                      </p>
+                      {order.deliveryOtp && (
+                        <p className="portal-success">Delivery OTP · <strong>{order.deliveryOtp}</strong> · Valid until delivery</p>
+                      )}
+                      {order.status === "cancelled" && order.refund_status === "pending" && (
+                        <p className="portal-error">Refund pending · process the paid-order refund separately.</p>
+                      )}
+                      {!["delivered", "rejected", "cancelled"].includes(order.status) && (
+                        orderCancelTargetId === order.id
+                          ? (
+                            <form
+                              className={styles.cancelOrderForm}
+                              onSubmit={(event) => {
+                                event.preventDefault();
+                                void cancelAdminOrder(order);
+                              }}
+                            >
+                              <label>
+                                Cancellation reason
+                                <textarea
+                                  required
+                                  minLength={3}
+                                  maxLength={300}
+                                  rows={2}
+                                  value={orderCancelReason}
+                                  onChange={(event) => setOrderCancelReason(event.target.value)}
+                                />
+                              </label>
+                              {order.payment_status === "paid" && (
+                                <p className="portal-muted">The order will be cancelled and its refund marked pending.</p>
+                              )}
+                              <div>
+                                <button type="submit" disabled={Boolean(orderCancellingId)}>
+                                  {orderCancellingId === order.id ? "Cancelling…" : "Confirm cancellation"}
+                                </button>
+                                <button
+                                  type="button"
+                                  className={styles.cancelOrderSecondary}
+                                  disabled={Boolean(orderCancellingId)}
+                                  onClick={() => {
+                                    setOrderCancelTargetId("");
+                                    setOrderCancelReason("");
+                                    setOrderActionError("");
+                                  }}
+                                >
+                                  Keep order
+                                </button>
+                              </div>
+                            </form>
+                          )
+                          : (
                             <button
                               type="button"
-                              className="admin-menu-photo-remove"
-                              disabled={Boolean(uploadingImageId)}
-                              onClick={() => removeMenuPhoto(item)}
+                              className={styles.cancelOrderButton}
+                              disabled={Boolean(orderCancellingId)}
+                              onClick={() => {
+                                setOrderCancelTargetId(order.id);
+                                setOrderCancelReason("");
+                                setOrderActionError("");
+                              }}
                             >
-                              Remove photo
+                              Cancel order
                             </button>
+                          )
+                      )}
+                      {hasLocation ? (
+                        <>
+                          <button
+                            type="button"
+                            className={styles.mapButton}
+                            onClick={() => setOpenMapOrderId((current) => current === order.id ? "" : order.id)}
+                          >
+                            {openMapOrderId === order.id ? "Hide map" : "Show map"}
+                          </button>
+                          {openMapOrderId === order.id && (
+                            <DeliveryMap
+                              mode="track"
+                              destination={{ latitude: order.delivery_latitude, longitude: order.delivery_longitude }}
+                              kitchen={order.kitchen}
+                              routeFromKitchen
+                            />
                           )}
-                        </div>
-                        <div className="admin-menu-pricing">
-                          <label>
-                            Base / kitchen price (₹)
-                            <input
-                              type="number"
-                              min="0"
-                              step="1"
-                              value={prices[item.id] ?? ""}
-                              onChange={(event) => {
-                                const value = event.target.value;
-                                setPrices({ ...prices, [item.id]: value });
-                                if (item.commission_exempt) {
-                                  setCustomerPrices({ ...customerPrices, [item.id]: value });
-                                  setItemMarkups({ ...itemMarkups, [item.id]: "0" });
-                                } else {
-                                  const markup = Number(itemMarkups[item.id] || 0);
-                                  setCustomerPrices({
-                                    ...customerPrices,
-                                    [item.id]: value === "" ? "" : String(Number(value) + markup)
-                                  });
-                                }
-                              }}
-                            />
-                          </label>
-                          <label>
-                            Customer price (₹)
-                            <input
-                              type="number"
-                              min={prices[item.id] || 0}
-                              step="1"
-                              value={customerPrices[item.id] ?? ""}
-                              disabled={item.commission_exempt === true || item.quote_only}
-                              onChange={(event) => {
-                                const value = event.target.value;
-                                setCustomerPrices({ ...customerPrices, [item.id]: value });
-                                setItemMarkups({
-                                  ...itemMarkups,
-                                  [item.id]: value === "" || prices[item.id] === ""
-                                    ? ""
-                                    : String(Number(value) - Number(prices[item.id]))
-                                });
-                              }}
-                            />
-                          </label>
-                          <label>
-                            Markup (₹)
-                            <input
-                              type="number"
-                              min="0"
-                              step="1"
-                              value={itemMarkups[item.id] ?? ""}
-                              disabled={item.commission_exempt === true || item.quote_only}
-                              onChange={(event) => {
-                                const value = event.target.value;
-                                setItemMarkups({ ...itemMarkups, [item.id]: value });
-                                setCustomerPrices({
-                                  ...customerPrices,
-                                  [item.id]: value === "" || prices[item.id] === ""
-                                    ? ""
-                                    : String(Number(prices[item.id]) + Number(value))
-                                });
-                              }}
-                            />
-                          </label>
-                          <label className="admin-menu-exempt">
-                            <input
-                              type="checkbox"
-                              checked={item.commission_exempt === true}
-                              onChange={(event) => {
-                                const exempt = event.target.checked;
-                                setMenu(menu.map((entry) => entry.id === item.id
-                                  ? { ...entry, commission_exempt: exempt }
-                                  : entry));
-                                if (exempt) {
-                                  setCustomerPrices({ ...customerPrices, [item.id]: prices[item.id] });
-                                  setItemMarkups({ ...itemMarkups, [item.id]: "0" });
-                                }
-                              }}
-                            />
-                            Exempt from markup &amp; commission
-                          </label>
-                          {(() => {
-                            const preview = itemSettlementPreview(
-                              prices[item.id],
-                              customerPrices[item.id],
-                              item.commission_exempt === true,
-                              kitchenCommissionPercent,
-                              riderSharePercent
-                            );
-                            return preview ? (
-                              <p className="admin-menu-preview">
-                                Per item: kitchen ₹{preview.kitchen} · rider ₹{preview.rider} · platform ₹{preview.platform}
-                                <small>Commission ₹{preview.commission} · markup ₹{preview.markup}</small>
+                        </>
+                      ) : <p className="portal-muted">No delivery location is available for this order.</p>}
+                      <section className={styles.orderReview}>
+                        <h3>Customer review</h3>
+                        {order.review ? (
+                          <>
+                            <p><strong>{order.review.rating}/5</strong>{order.review.review ? ` · ${order.review.review}` : ""}</p>
+                            {order.review.rider_rating && (
+                              <p className="portal-muted">
+                                Rider · {order.review.rider_rating}/5
+                                {order.review.rider_review ? ` · ${order.review.rider_review}` : ""}
                               </p>
-                            ) : <p className="portal-muted admin-menu-preview">Enter valid base and customer prices to preview earnings.</p>;
-                          })()}
-                        </div>
-                        <div className="portal-form admin-menu-controls">
-                          <label><input type="checkbox" checked={item.active} onChange={(event) => setMenu(menu.map((entry) => entry.id === item.id ? { ...entry, active: event.target.checked } : entry))} /> Available</label>
-                          <button onClick={() => updateMenu(item)}>Save</button>
-                        </div>
-                      </article>
-                    ))}
-                  </section>
-                </details>
-              ))}
-            </div>
-          </details>
-          <section className="admin-section" id="admin-restaurants">
-            <header className="admin-section-summary">
-              <span><strong>Restaurants</strong><small>Tonight's kitchen, rider dispatch and live activity</small></span>
-              <span className="admin-section-count">{onlineRiderCount} rider{onlineRiderCount === 1 ? "" : "s"} online</span>
-            </header>
-            <div className="admin-section-content">
-              <div className="portal-row admin-readonly-links">
-                <a className="portal-button-link" href="#admin-orders">Manage kitchen orders</a>
-                <a className="portal-button-link" href="/rider?adminView=1">Open rider management</a>
-              </div>
-              {liveMap.customers.length || liveMap.riders.length ? (
-                <DeliveryMap
-                  mode="admin"
-                  markers={[
-                    ...liveMap.customers.map((marker) => ({ ...marker, type: "customer" })),
-                    ...liveMap.riders.map((marker) => ({ ...marker, type: "rider" }))
-                  ]}
-                />
-              ) : <p className="portal-muted">No active customer delivery pins or live riders right now.</p>}
-              <div className="admin-live-map-legend">
-                <span>● Active customer orders: {liveMap.customers.length}</span>
-                <span>● Live riders: {liveMap.riders.length}</span>
-              </div>
-            </div>
-          </section>
-          <section className="admin-section" id="admin-hisaab">
-            <header className="admin-section-summary">
-              <span><strong>Hisaab · daily settlement</strong><small>One-time kitchen, rider and platform settlement plus COD reconciliation</small></span>
-              <label className="admin-hisaab-date">Business date
-                <input type="date" value={hisaabDate} onChange={(event) => setHisaabDate(event.target.value)} />
-              </label>
-            </header>
-            <div className="admin-section-content">
-              {hisaab ? (
-                <>
-                  <div className="portal-stats admin-hisaab-stats">
-                    <article className="portal-card"><span>Delivered orders</span><strong>{hisaab.summary.orders}</strong></article>
-                    <article className="portal-card"><span>Kitchen sales · base prices</span><strong>₹{hisaab.summary.kitchenSalesInr}</strong></article>
-                    <article className="portal-card"><span>Kitchen net earnings</span><strong>₹{hisaab.summary.kitchenEarningsInr}</strong></article>
-                    <article className="portal-card"><span>COD collected</span><strong>₹{hisaab.summary.codCollectedInr}</strong></article>
-                    <article className="portal-card"><span>Pending rider deposit</span><strong>₹{hisaab.summary.riderDepositDueInr}</strong></article>
-                  </div>
-                  <div className="admin-settlement-list">
-                    {hisaab.settlements.map((settlement) => (
-                      <article className="portal-card portal-row" key={settlement.recipient}>
-                        <div>
-                          <strong>{settlement.recipient[0].toUpperCase()}{settlement.recipient.slice(1)} earnings · ₹{settlement.amount_inr}</strong>
-                          <p className="portal-muted">{settlement.status === "settled" ? "Settled once for this date" : "Pending daily settlement"}</p>
-                        </div>
-                        <button disabled={settlement.status === "settled"} onClick={() => recordDailySettlement(settlement.recipient)}>
-                          {settlement.status === "settled" ? "Settled" : "Mark settled"}
-                        </button>
-                      </article>
-                    ))}
-                    <article className="portal-card portal-row">
-                      <div><strong>COD collected · ₹{hisaab.codDeposit?.cod_collected_inr ?? 0}</strong>
-                        <p className="portal-muted">Rider earnings ₹{hisaab.codDeposit?.rider_earnings_inr ?? 0} · pending Jama ₹{hisaab.codDeposit?.pending_due_inr ?? 0}</p>
-                      </div>
-                      <button disabled={!hisaab.codDeposit || hisaab.codDeposit.status === "deposited"} onClick={recordCodDeposit}>
-                        {hisaab.codDeposit?.status === "deposited" ? "Jama hua" : "Mark Jama hua"}
-                      </button>
+                            )}
+                            {order.review.staff_reply && <p className="portal-muted">Reply · {order.review.staff_reply}</p>}
+                          </>
+                        ) : <p className="portal-muted">No review yet.</p>}
+                      </section>
                     </article>
-                  </div>
-                </>
-              ) : <p className="portal-muted">Hisaab data is not available yet.</p>}
-            </div>
+                  );
+                })
+                : <p className="portal-muted">No orders yet.</p>}
           </section>
-          <details className="admin-section" id="admin-reviews">
-            <summary className="admin-section-summary">
-              <span><strong>Reviews</strong><small>Moderate customer feedback</small></span>
-              <span className="admin-section-count">Manage reviews</span>
-            </summary>
-            <div className="admin-section-content">
-              <StaffReviews accessToken={session.access_token} />
-            </div>
-          </details>
-          <details className="admin-section" id="admin-settings">
-            <summary className="admin-section-summary">
-              <span><strong>Settings</strong><small>Order pricing, restaurant status and coupons</small></span>
-              <span className="admin-section-count">Pricing &amp; operations</span>
-            </summary>
-            <section className="portal-card admin-section-content">
-            <form className="portal-form" onSubmit={saveMinimumOrder}>
-              <label>
-                Minimum order total (₹)
+        ) : activeSection === "Earnings" ? (
+          <section className={styles.earnings}>
+            <header className={styles.earningsHeader}>
+              <div>
+                <h1>Earnings &amp; settlements</h1>
+                <p className={styles.menuIntro}>Delivered orders, grouped by the delivery date in India.</p>
+              </div>
+              <label className={styles.menuEditorField}>
+                Date
                 <input
-                  type="number"
-                  required
-                  min="0"
-                  step="1"
-                  value={minimumOrderTotalInr}
-                  onChange={(event) => setMinimumOrderTotalInr(event.target.value)}
-                  aria-label="Minimum order total in rupees"
+                  type="date"
+                  value={earningsDate}
+                  onChange={(event) => setEarningsDate(event.target.value)}
                 />
               </label>
-              <label>
-                Kitchen commission (% of base prices)
-                <input type="number" min="0" max="100" step="1" value={kitchenCommissionPercent} onChange={(event) => setKitchenCommissionPercent(event.target.value)} />
-              </label>
-              <label>Rider share (%)<input type="number" min="0" max="100" step="1" value={riderSharePercent} onChange={(event) => setRiderSharePercent(event.target.value)} /></label>
-              <label>Platform share (%)<input type="number" min="0" max="100" step="1" value={platformSharePercent} onChange={(event) => setPlatformSharePercent(event.target.value)} /></label>
-              <label>
-                Rider acceptance timeout (seconds)
-                <input type="number" min="30" max="600" step="1" value={riderAcceptanceTimeoutSeconds} onChange={(event) => setRiderAcceptanceTimeoutSeconds(event.target.value)} />
-              </label>
-              <label>
-                Admin alert repeat interval (seconds)
-                <input type="number" min="60" max="3600" step="60" value={adminAlertIntervalSeconds} onChange={(event) => setAdminAlertIntervalSeconds(event.target.value)} />
-              </label>
-              <label>
-                Fixed kitchen latitude
-                <input type="number" required min="-90" max="90" step="any" value={kitchenLatitude} onChange={(event) => setKitchenLatitude(event.target.value)} />
-              </label>
-              <label>
-                Fixed kitchen longitude
-                <input type="number" required min="-180" max="180" step="any" value={kitchenLongitude} onChange={(event) => setKitchenLongitude(event.target.value)} />
-              </label>
-              <label><input type="checkbox" checked={restaurantOpen} onChange={(event) => setRestaurantOpen(event.target.checked)} /> Open for orders tonight</label>
-              <button type="submit">Save settings</button>
-            </form>
-            <p className="portal-muted">Customer prices and markups are set per item in Menu. Commission applies to taxable base prices; exempt items go fully to the kitchen.</p>
-            <details className="admin-section admin-settings-extra" id="admin-coupons">
-              <summary className="admin-section-summary">
-                <span><strong>Coupons</strong><small>Create and manage discounts</small></span>
-                <span className="admin-section-count">{coupons.length} codes</span>
-              </summary>
-              <section className="portal-card admin-section-content">
-            <form className="portal-form" onSubmit={saveCoupon}>
-              <input
-                required
-                minLength={3}
-                maxLength={32}
-                pattern="[A-Za-z0-9-]+"
-                value={couponDraft.code}
-                readOnly={Boolean(editingCoupon)}
-                onChange={(event) => setCouponDraft({ ...couponDraft, code: event.target.value.toUpperCase() })}
-                placeholder="Coupon code"
-                aria-label="Coupon code"
-              />
-              <select value={couponDraft.discountType} onChange={(event) => setCouponDraft({ ...couponDraft, discountType: event.target.value })} aria-label="Discount type">
-                <option value="percent">Percentage</option>
-                <option value="fixed">Fixed amount (₹)</option>
-              </select>
-              <input
-                type="number"
-                required
-                min="1"
-                max={couponDraft.discountType === "percent" ? "100" : undefined}
-                step="1"
-                value={couponDraft.discountValue}
-                onChange={(event) => setCouponDraft({ ...couponDraft, discountValue: event.target.value })}
-                placeholder={couponDraft.discountType === "percent" ? "Percent off" : "₹ off"}
-                aria-label="Discount value"
-              />
-              <input
-                type="number"
-                min="0"
-                step="1"
-                value={couponDraft.minimumSubtotalInr}
-                onChange={(event) => setCouponDraft({ ...couponDraft, minimumSubtotalInr: event.target.value })}
-                placeholder="Minimum subtotal (₹)"
-                aria-label="Minimum items subtotal"
-              />
-              <label>Starts<input type="datetime-local" value={couponDraft.startsAt} onChange={(event) => setCouponDraft({ ...couponDraft, startsAt: event.target.value })} /></label>
-              <label>Expires<input type="datetime-local" value={couponDraft.expiresAt} onChange={(event) => setCouponDraft({ ...couponDraft, expiresAt: event.target.value })} /></label>
-              <button type="submit">{editingCoupon ? "Save coupon" : "Create coupon"}</button>
-              {editingCoupon && <button type="button" onClick={() => {
-                setEditingCoupon("");
-                setCouponDraft({ code: "", discountType: "percent", discountValue: "10", minimumSubtotalInr: "0", startsAt: "", expiresAt: "" });
-              }}>Cancel edit</button>}
-            </form>
-            <div className="portal-list">
-              {coupons.map((coupon) => (
-                <article className="portal-card portal-row" key={coupon.code}>
-                  <div>
-                    <strong>{coupon.code} · {coupon.discount_type === "percent" ? `${coupon.discount_value}%` : `₹${coupon.discount_value}`} off</strong>
-                    <p className="portal-muted">
-                      Min subtotal ₹{coupon.minimum_subtotal_inr} · {coupon.active ? "Active" : "Inactive"}
-                      {coupon.expires_at ? ` · Expires ${new Date(coupon.expires_at).toLocaleString()}` : ""}
-                    </p>
-                  </div>
-                  <div className="portal-form">
-                    <button onClick={() => editCoupon(coupon)}>Edit</button>
-                    <button onClick={() => toggleCoupon(coupon)}>{coupon.active ? "Deactivate" : "Activate"}</button>
-                  </div>
+            </header>
+            {earningsError && <p role="alert" className="portal-error">{earningsError}</p>}
+            <div className={styles.summaryCards}>
+              {[
+                ["Cafe", earningsData?.summary?.cafe],
+                ["Rider", earningsData?.summary?.rider],
+                ["Platform", earningsData?.summary?.platform]
+              ].map(([label, amount]) => (
+                <article className={styles.summaryCard} key={label}>
+                  <span>{label} earnings</span>
+                  <strong>{amount === undefined ? "—" : `₹${amount}`}</strong>
                 </article>
               ))}
-              {!coupons.length && <p className="portal-muted">No coupons configured.</p>}
             </div>
-              </section>
-            </details>
-            </section>
-          </details>
-          <details className="admin-section" id="admin-staff">
-            <summary className="admin-section-summary">
-              <span><strong>Staff</strong><small>Create Kitchen/Rider accounts and manage access</small></span>
-              <span className="admin-section-count">{staff.length} accounts · {onlineRiderCount} riders online</span>
-            </summary>
-            <section className="portal-card admin-section-content">
-              <h3>Create Kitchen or Rider account</h3>
-              <p className="portal-muted">The account is created ready to sign in. Set a unique password and share it securely with the staff member.</p>
-              <form className="portal-form" onSubmit={createStaffAccount}>
-                <input
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={newStaffEmail}
-                  onChange={(event) => setNewStaffEmail(event.target.value)}
-                  placeholder="Staff email"
-                  aria-label="Staff email"
-                />
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={newStaffPassword}
-                  onChange={(event) => setNewStaffPassword(event.target.value)}
-                  placeholder="Initial password (at least 8 characters)"
-                  aria-label="Initial password"
-                />
-                <select
-                  value={newStaffRole}
-                  onChange={(event) => setNewStaffRole(event.target.value)}
-                  aria-label="Staff role"
+            <div className={styles.earningTabs} role="tablist" aria-label="Earnings category">
+              {[
+                ["cafe", "Cafe"],
+                ["rider", "Rider"],
+                ["platform", "Platform"]
+              ].map(([type, label]) => (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={earningType === type}
+                  className={earningType === type ? styles.earningTabActive : styles.earningTab}
+                  key={type}
+                  onClick={() => setEarningType(type)}
                 >
-                  <option value="kitchen">Kitchen</option>
-                  <option value="rider">Rider</option>
-                </select>
-                <button type="submit" disabled={creatingStaff}>
-                  {creatingStaff ? "Creating account…" : "Create staff account"}
+                  {label}
                 </button>
-              </form>
-              <details className="admin-section admin-settings-extra">
-                <summary className="admin-section-summary">
-                  <span><strong>Existing account</strong><small>Assign or update Kitchen/Rider access</small></span>
-                </summary>
-                <section className="portal-card admin-section-content">
-                  <form className="portal-form" onSubmit={assignRole}>
-                    <input
-                      type="email"
-                      required
-                      value={staffEmail}
-                      onChange={(event) => setStaffEmail(event.target.value)}
-                      placeholder="Existing account email"
-                      aria-label="Existing account email"
-                    />
-                    <select value={staffRole} onChange={(event) => setStaffRole(event.target.value)} aria-label="Existing account role">
-                      <option value="kitchen">Kitchen</option>
-                      <option value="rider">Rider</option>
-                      <option value="admin">Admin</option>
-                    </select>
-                    <button type="submit">Assign role</button>
-                  </form>
-                </section>
-              </details>
-              <div className="admin-staff-list">
-                {staff.map((member) => (
-                  <div className="portal-row" key={member.id}>
-                    <span>{member.email}</span>
-                    <strong>{member.role}{member.role === "rider" ? ` · ${member.online ? "online" : "offline"}` : ""}</strong>
-                    {member.role === "rider" || member.role === "kitchen" ? (
+              ))}
+            </div>
+            {!earningsLoading && earningsOrders.length > 0 && earningType === "cafe" && (
+              <article className={`portal-card ${styles.settlementGroup}`}>
+                <header>
+                  <div>
+                    <h2>Cafe · all delivered orders</h2>
+                    <p className="portal-muted">{earningsOrders.length} orders for this date</p>
+                  </div>
+                  <strong>₹{cafeSettlementTotal}</strong>
+                </header>
+                <p>Settled ₹{cafeSettledTotal} · Remaining ₹{cafePendingTotal}</p>
+                {cafePendingTotal > 0 && cafeBlockedCount > 0 && (
+                  <p className="portal-muted">
+                    {cafeBlockedCount} order{cafeBlockedCount === 1 ? " is" : "s are"} waiting for payment/COD confirmation.
+                  </p>
+                )}
+                {pendingBulkSettlement === "cafe"
+                  ? (
+                    <div className={styles.earningConfirmation} role="group" aria-label="Confirm cafe settlement">
+                      <span>Settle all {cafeOrdersPending.length} eligible cafe orders for ₹{cafePendingTotal}?</span>
                       <button
                         type="button"
-                        className="admin-button-secondary"
-                        disabled={removingStaffId === member.id}
-                        aria-label={`Remove ${member.role} access for ${member.email}`}
-                        onClick={() => removeStaffAccess(member)}
+                        disabled={bulkSettlementUpdating}
+                        onClick={() => void settleEarningGroup("settle_cafe")}
                       >
-                        {removingStaffId === member.id ? "Removing…" : "Remove access"}
+                        {bulkSettlementUpdating ? "Settling…" : "Confirm cafe settlement"}
                       </button>
-                    ) : null}
+                      <button type="button" disabled={bulkSettlementUpdating} onClick={() => setPendingBulkSettlement("")}>
+                        Cancel
+                      </button>
+                    </div>
+                  )
+                  : cafePendingTotal > 0 && cafeBlockedCount === 0 && (
+                    <button
+                      type="button"
+                      disabled={bulkSettlementUpdating || Boolean(settlementUpdatingOrderId)}
+                      onClick={() => setPendingBulkSettlement("cafe")}
+                    >
+                      Settle all cafe orders · ₹{cafePendingTotal}
+                    </button>
+                  )}
+              </article>
+            )}
+            {!earningsLoading && earningsOrders.length > 0 && earningType === "rider" && (
+              <div className={styles.settlementGroups}>
+                {riderSettlementGroups.map((group) => (
+                  <article className={`portal-card ${styles.settlementGroup}`} key={group.id || "unassigned"}>
+                    <header>
+                      <div>
+                        <h2>{group.email}</h2>
+                        <p className="portal-muted">{group.orders.length} orders</p>
+                      </div>
+                      <strong>₹{group.total}</strong>
+                    </header>
+                    <p>Paid ₹{group.settled} · Remaining ₹{group.pending}</p>
+                    {group.id && group.pending > 0 && (
+                      pendingBulkSettlement === group.id
+                        ? (
+                          <div className={styles.earningConfirmation} role="group" aria-label={`Confirm payout for ${group.email}`}>
+                            <span>Record payment for {group.pendingOrders.length} orders · ₹{group.pending}?</span>
+                            <button
+                              type="button"
+                              disabled={bulkSettlementUpdating}
+                              onClick={() => void settleEarningGroup("settle_rider", group.id)}
+                            >
+                              {bulkSettlementUpdating ? "Settling…" : "Confirm rider settlement"}
+                            </button>
+                            <button type="button" disabled={bulkSettlementUpdating} onClick={() => setPendingBulkSettlement("")}>
+                              Cancel
+                            </button>
+                          </div>
+                        )
+                        : (
+                          <button
+                            type="button"
+                            disabled={bulkSettlementUpdating || Boolean(settlementUpdatingOrderId)}
+                            onClick={() => setPendingBulkSettlement(group.id)}
+                          >
+                            Settle rider · ₹{group.pending}
+                          </button>
+                        )
+                    )}
+                    {!group.id && <p className="portal-muted">Assign a rider before recording payout.</p>}
+                  </article>
+                ))}
+              </div>
+            )}
+            {!earningsLoading && earningsOrders.length > 0 && earningType === "platform" && (
+              <article className={`portal-card ${styles.settlementGroup}`}>
+                <h2>Platform total · ₹{earningsData.summary.platform}</h2>
+                <p className="portal-muted">Combined platform earnings for all delivered orders on this date.</p>
+              </article>
+            )}
+            {earningsLoading && !earningsData
+              ? <p className="portal-muted">Loading earnings…</p>
+              : earningsData?.orders?.length
+                ? earningsData.orders.map((order) => {
+                  const amount = earningType === "cafe"
+                    ? order.cafe_earning_inr
+                    : earningType === "rider"
+                      ? order.rider_earning_inr
+                      : order.platform_earning_inr;
+                  const canRecordCash = order.payment_method === "cod" &&
+                    order.cod_cash_status !== "received_by_admin" &&
+                    [null, "pending_rider", "received_by_rider"].includes(order.cod_cash_status);
+                  const canSettleCafe = order.kitchen_settlement_status !== "settled" &&
+                    (order.payment_method === "cod"
+                      ? order.cod_cash_status === "received_by_admin" && order.payment_status === "not_required"
+                      : order.payment_status === "paid");
+                  return (
+                    <article className={`portal-card ${styles.earningOrder}`} key={order.id}>
+                      <header>
+                        <div>
+                          <h2>{order.order_number}</h2>
+                          <p className="portal-muted">
+                            {order.customer_name} · Delivered{" "}
+                            {order.delivered_at
+                              ? new Date(order.delivered_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
+                              : "date unavailable"}
+                          </p>
+                        </div>
+                        <strong>₹{amount}</strong>
+                      </header>
+                      <p>
+                        {earningType === "cafe"
+                          ? `Cafe settlement · ${order.kitchen_settlement_status || "pending"}`
+                          : earningType === "rider"
+                            ? `${order.assigned_rider_email || "No rider assigned"} · ${order.rider_payout_status || "pending"}`
+                            : "Platform earnings · informational"}
+                      </p>
+                      {earningType === "cafe" && order.payment_method === "cod" && (
+                        <p className="portal-muted">
+                          COD cash · {order.cod_cash_status || "not recorded"}
+                        </p>
+                      )}
+                      {earningType === "cafe" && (
+                        <div className={styles.earningActions}>
+                          {canRecordCash && (
+                            <button
+                              type="button"
+                              disabled={Boolean(settlementUpdatingOrderId) || bulkSettlementUpdating}
+                              onClick={() => void updateOrderSettlement(order, "cash_received")}
+                            >
+                              {settlementUpdatingOrderId === order.id ? "Saving…" : "Record COD received"}
+                            </button>
+                          )}
+                          {canSettleCafe && (
+                            <button
+                              type="button"
+                              disabled={Boolean(settlementUpdatingOrderId) || bulkSettlementUpdating}
+                              onClick={() => void updateOrderSettlement(order, "kitchen_settled")}
+                            >
+                              {settlementUpdatingOrderId === order.id ? "Saving…" : "Mark cafe settled"}
+                            </button>
+                          )}
+                          {order.kitchen_settlement_status === "settled" && (
+                            <span className="portal-success">Settled</span>
+                          )}
+                        </div>
+                      )}
+                      {earningType === "rider" && order.assigned_rider_id && (
+                        order.rider_payout_status === "paid"
+                          ? <p className="portal-success">Rider payout recorded</p>
+                          : pendingRiderPayoutOrder?.id === order.id
+                            ? (
+                              <div className={styles.earningConfirmation} role="group" aria-label="Confirm rider payout">
+                                <span>Confirm payment of ₹{order.rider_earning_inr} to this rider?</span>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(settlementUpdatingOrderId) || bulkSettlementUpdating}
+                                  onClick={() => {
+                                    void updateOrderSettlement(order, "rider_payout");
+                                    setPendingRiderPayoutOrder(null);
+                                  }}
+                                >
+                                  Confirm paid
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={bulkSettlementUpdating}
+                                  onClick={() => setPendingRiderPayoutOrder(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            )
+                            : (
+                              <button
+                                type="button"
+                                disabled={bulkSettlementUpdating || Boolean(settlementUpdatingOrderId)}
+                                onClick={() => setPendingRiderPayoutOrder(order)}
+                              >
+                                Record rider payment
+                              </button>
+                            )
+                      )}
+                    </article>
+                  );
+                })
+                : <p className="portal-muted">{earningsLoading ? "Loading earnings…" : "No delivered orders for this date."}</p>}
+          </section>
+        ) : activeSection === "Rider" ? (
+          <section className={styles.riders}>
+            <h1>Riders</h1>
+            {ridersError && <p role="status" className="portal-error">{ridersError}</p>}
+            {ridersLoading && !riders.length
+              ? <p className="portal-muted">Loading riders…</p>
+              : riders.length
+                ? riders.map((rider) => {
+                  const activityLabel = !rider.online
+                    ? "Not signed in"
+                    : rider.available
+                      ? rider.orders.some((order) => order.status === "out_for_delivery")
+                        ? "Delivering · can accept one next order"
+                        : "Signed in · available"
+                      : "Signed in · handling an order";
+                  return (
+                    <article className={`portal-card ${styles.riderCard}`} key={rider.id}>
+                      <header className={styles.riderHeading}>
+                        <h2>{rider.email}</h2>
+                        <span className={`${styles.statusBadge} ${rider.online ? styles.statusReady : styles.statusClosed}`}>
+                          {rider.online ? "Signed in" : "Offline"}
+                        </span>
+                      </header>
+                      <p className="portal-muted">{activityLabel}</p>
+
+                      <section className={styles.riderSubsection}>
+                        <h3>Current orders</h3>
+                        {rider.orders.length
+                          ? rider.orders.map((order) => {
+                            const statusClass = ORDER_STATUS_CLASSES[order.status];
+                            return (
+                              <article className={styles.riderOrder} key={order.id}>
+                                <div className={styles.orderHeading}>
+                                  <strong>{order.orderNumber}</strong>
+                                  <span className={`${styles.statusBadge} ${styles[statusClass] || ""}`}>
+                                    {RIDER_ORDER_STATUS_LABELS[order.status] || order.status.replaceAll("_", " ")}
+                                  </span>
+                                </div>
+                                <p>{order.customerName}</p>
+                                <p className="portal-muted">Rider accepted the offer</p>
+                                {order.deliveryOtp && (
+                                  <p className="portal-success">Delivery OTP · <strong>{order.deliveryOtp}</strong></p>
+                                )}
+                              </article>
+                            );
+                          })
+                          : <p className="portal-muted">No active assigned orders.</p>}
+                      </section>
+
+                      {rider.offers.length > 0 && (
+                        <section className={styles.riderSubsection}>
+                          <h3>Recent offers · 7 days</h3>
+                          {rider.offers.map((offer) => (
+                            <article className={styles.riderOrder} key={offer.id}>
+                              <div className={styles.orderHeading}>
+                                <strong>{offer.orderNumber}</strong>
+                                <span className={`${styles.statusBadge} ${
+                                  offer.state === "offered" ? styles.statusNew : styles.statusClosed
+                                }`}>
+                                  {RIDER_OFFER_STATE_LABELS[offer.state] || offer.state}
+                                </span>
+                              </div>
+                              <p>{offer.customerName}</p>
+                              {offer.rejectionReason && <p className="portal-muted">Reason: {offer.rejectionReason}</p>}
+                            </article>
+                          ))}
+                        </section>
+                      )}
+
+                      {rider.deliveredOrders.length > 0 && (
+                        <section className={styles.riderSubsection}>
+                          <h3>Delivered · last 30 days</h3>
+                          {rider.deliveredOrders.map((order) => (
+                            <article className={styles.riderOrder} key={order.id}>
+                              <div className={styles.orderHeading}>
+                                <strong>{order.orderNumber}</strong>
+                                <span className={`${styles.statusBadge} ${styles.statusDelivered}`}>Delivered</span>
+                              </div>
+                              <p>{order.customerName}</p>
+                              <p className="portal-muted">Rider accepted the offer</p>
+                            </article>
+                          ))}
+                        </section>
+                      )}
+                    </article>
+                  );
+                })
+                : <p className="portal-muted">No rider accounts found.</p>}
+          </section>
+        ) : activeSection === "Staff" ? (
+          <section className={styles.staff}>
+            <h1>Staff</h1>
+            <p className={styles.menuIntro}>
+              Create accounts, assign access to existing users, or remove staff access. Removing access keeps the account and order history.
+            </p>
+            {staffError && <p role="alert" className="portal-error">{staffError}</p>}
+            <div className={styles.staffForms}>
+              <form className={`portal-card ${styles.staffForm}`} onSubmit={createStaffAccount}>
+                <h2>Create staff account</h2>
+                <label className={styles.menuEditorField}>
+                  Email
+                  <input
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={newStaffEmail}
+                    onChange={(event) => setNewStaffEmail(event.target.value)}
+                  />
+                </label>
+                <label className={styles.menuEditorField}>
+                  Password
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={newStaffPassword}
+                    onChange={(event) => setNewStaffPassword(event.target.value)}
+                  />
+                </label>
+                <label className={styles.menuEditorField}>
+                  Role
+                  <select value={newStaffRole} onChange={(event) => setNewStaffRole(event.target.value)}>
+                    <option value="kitchen">Kitchen</option>
+                    <option value="rider">Rider</option>
+                  </select>
+                </label>
+                <button type="submit" disabled={staffSaving}>
+                  {staffSaving ? "Saving…" : "Create account"}
+                </button>
+              </form>
+              <form className={`portal-card ${styles.staffForm}`} onSubmit={assignStaffRole}>
+                <h2>Assign access to existing account</h2>
+                <label className={styles.menuEditorField}>
+                  Account email
+                  <input
+                    type="email"
+                    required
+                    value={staffEmail}
+                    onChange={(event) => setStaffEmail(event.target.value)}
+                    placeholder="The user must have signed in once"
+                  />
+                </label>
+                <label className={styles.menuEditorField}>
+                  Role
+                  <select value={staffRole} onChange={(event) => setStaffRole(event.target.value)}>
+                    <option value="kitchen">Kitchen</option>
+                    <option value="rider">Rider</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </label>
+                <button type="submit" disabled={staffSaving}>
+                  {staffSaving ? "Saving…" : "Assign role"}
+                </button>
+              </form>
+            </div>
+            <h2>Staff accounts · {staff.length}</h2>
+            {staffLoading && !staff.length
+              ? <p className="portal-muted">Loading staff…</p>
+              : staff.length
+                ? (
+                  <div className={styles.staffList}>
+                    {staff.map((member) => (
+                      <article className={`portal-card ${styles.staffMember}`} key={member.id}>
+                        <div>
+                          <strong>{member.email}</strong>
+                          <span>{member.role}{member.role === "rider" ? ` · ${member.online ? "online" : "offline"}` : ""}</span>
+                        </div>
+                        {["kitchen", "rider"].includes(member.role) && (
+                          staffRemovalConfirmId === member.id
+                            ? (
+                              <div className={styles.staffConfirm}>
+                                <span>Remove role and keep this account as a customer?</span>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(staffRemovingId)}
+                                  onClick={() => void removeStaffAccess(member)}
+                                >
+                                  {staffRemovingId === member.id ? "Removing…" : "Confirm remove"}
+                                </button>
+                                <button type="button" onClick={() => setStaffRemovalConfirmId("")}>
+                                  Cancel
+                                </button>
+                              </div>
+                            )
+                            : (
+                              <button
+                                type="button"
+                                disabled={Boolean(staffRemovingId)}
+                                onClick={() => setStaffRemovalConfirmId(member.id)}
+                              >
+                                Remove access
+                              </button>
+                            )
+                        )}
+                      </article>
+                    ))}
                   </div>
+                )
+                : <p className="portal-muted">No staff accounts found.</p>}
+          </section>
+        ) : activeSection === "Menu" ? (
+          <section className={styles.adminMenu}>
+            <h1>Menu</h1>
+            <p className={styles.menuIntro}>Menu items and details currently shown on the homepage.</p>
+            {menuError && <p role="status" className="portal-error">{menuError}</p>}
+            {menuLoading && !menuItems.length
+              ? <p className="portal-muted">Loading menu…</p>
+              : menuItems.length
+                ? [...new Set(menuItems.map((item) => item.category))].map((category) => (
+                  <section className={styles.menuCategory} key={category}>
+                    <h2>{category}</h2>
+                    <div className={styles.menuGrid}>
+                      {menuItems.filter((item) => item.category === category).map((item) => {
+                        const basePrice = item.base_price_inr ?? item.price_inr;
+                        const displayPrice = item.commission_exempt === true
+                          ? basePrice
+                          : item.display_price_inr ?? basePrice;
+                        const markup = Number.isFinite(Number(displayPrice)) && Number.isFinite(Number(basePrice))
+                          ? Number(displayPrice) - Number(basePrice)
+                          : 0;
+                        return (
+                          <article className={`portal-card ${styles.menuCard}`} key={item.id}>
+                            <div className={styles.menuImageWrap}>
+                              {item.image_url
+                                ? <img className={styles.menuImage} src={item.image_url} alt={item.name} loading="lazy" />
+                                : <span className={styles.menuImagePlaceholder}>No photo</span>}
+                              <span className={`${styles.menuAvailability} ${
+                                item.active ? styles.menuAvailable : styles.menuHidden
+                              }`}>
+                                {item.active ? "On homepage" : "Hidden from homepage"}
+                              </span>
+                            </div>
+                            <div className={styles.menuCardContent}>
+                              <div className={styles.menuItemHeading}>
+                                <h3>{item.name}</h3>
+                                {item.subcategory && <span>{item.subcategory}</span>}
+                              </div>
+                              <p className={styles.menuDescription}>
+                                {item.description || "No description added."}
+                              </p>
+                              <div className={styles.menuPrice}>
+                                {item.quote_only
+                                  ? <strong>Price on request</strong>
+                                  : (
+                                    <>
+                                      <strong>₹{displayPrice}</strong>
+                                      <small>₹{basePrice} base + ₹{markup} markup</small>
+                                    </>
+                                  )}
+                              </div>
+                              <div className={styles.menuActions}>
+                                <button type="button" onClick={() => openMenuEditor(item)}>Edit details</button>
+                                <button
+                                  type="button"
+                                  onClick={() => void toggleMenuItemActive(item)}
+                                  disabled={menuUpdatingItemId === item.id || Boolean(menuUpdatingItemId)}
+                                >
+                                  {menuUpdatingItemId === item.id
+                                    ? "Updating…"
+                                    : item.active ? "Hide from homepage" : "Show on homepage"}
+                                </button>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))
+                : <p className="portal-muted">No menu items found.</p>}
+            {menuEditor && (
+              <div className={styles.menuEditorBackdrop}>
+                <section
+                  className={styles.menuEditor}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="menu-editor-title"
+                >
+                  <header className={styles.menuEditorHeader}>
+                    <h2 id="menu-editor-title">Edit {menuEditor.item.name}</h2>
+                    <button
+                      type="button"
+                      onClick={() => setMenuEditor(null)}
+                      disabled={menuSaving}
+                    >
+                      Cancel
+                    </button>
+                  </header>
+                  <form onSubmit={saveMenuEdit}>
+                    <label className={styles.menuEditorField}>
+                      Base price (₹)
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={menuEditor.basePrice}
+                        onChange={(event) => setMenuEditor((current) => ({
+                          ...current,
+                          basePrice: event.target.value
+                        }))}
+                        disabled={menuEditor.quoteOnly}
+                      />
+                      <small>Customer price = base price + markup.</small>
+                    </label>
+                    <label className={styles.menuEditorField}>
+                      Markup (₹)
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={menuEditor.markup}
+                        onChange={(event) => setMenuEditor((current) => ({
+                          ...current,
+                          markup: event.target.value
+                        }))}
+                        disabled={menuEditor.quoteOnly || menuEditor.item.commission_exempt === true}
+                      />
+                      <small>
+                        {menuEditor.item.commission_exempt === true
+                          ? "Markup is disabled for this commission-exempt item."
+                          : `Customer price: ₹${(Number(menuEditor.basePrice) || 0) + (Number(menuEditor.markup) || 0)}`}
+                      </small>
+                    </label>
+                    <label className={styles.menuEditorCheckbox}>
+                      <input
+                        type="checkbox"
+                        checked={menuEditor.quoteOnly}
+                        onChange={(event) => setMenuEditor((current) => ({
+                          ...current,
+                          quoteOnly: event.target.checked
+                        }))}
+                      />
+                      Show as “Price on request”
+                    </label>
+                    <label className={styles.menuEditorField}>
+                      Description
+                      <textarea
+                        maxLength={500}
+                        rows={4}
+                        value={menuEditor.description}
+                        onChange={(event) => setMenuEditor((current) => ({
+                          ...current,
+                          description: event.target.value
+                        }))}
+                      />
+                    </label>
+                    <label className={styles.menuEditorField}>
+                      Replace photo
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        onChange={(event) => setMenuEditor((current) => ({
+                          ...current,
+                          imageFile: event.target.files?.[0] || null
+                        }))}
+                      />
+                      <small>{menuEditor.imageFile?.name || "JPG, PNG, WebP or AVIF · max 8 MB"}</small>
+                    </label>
+                    {menuEditError && <p role="alert" className="portal-error">{menuEditError}</p>}
+                    <div className={styles.menuEditorActions}>
+                      <button type="button" onClick={() => setMenuEditor(null)} disabled={menuSaving}>
+                        Cancel
+                      </button>
+                      <button type="submit" disabled={menuSaving}>
+                        {menuSaving ? "Saving…" : "Save changes"}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            )}
+          </section>
+        ) : activeSection === "Send notification" ? (
+          <section className={styles.notifications}>
+            <h1>Send notification</h1>
+            <p className={styles.menuIntro}>
+              Custom pushes can go out immediately. Automatic messages go to customers daily at the saved India time.
+            </p>
+            {notificationsError && <p role="alert" className="portal-error">{notificationsError}</p>}
+            {notificationResult && <p role="status" className="portal-success">{notificationResult}</p>}
+
+            <section className={styles.notificationSchedules}>
+              <h2>Daily automatic messages · India time</h2>
+              <p className={styles.menuIntro}>
+                Five daily customer pushes: 8 AM, 6 PM, midnight, 2 AM and 4 AM. Change any time or message below.
+              </p>
+              {notificationsLoading
+                ? <p className="portal-muted">Loading schedules…</p>
+                : notificationSchedules.length
+                  ? notificationSchedules.map((schedule) => (
+                    <article className={`portal-card ${styles.notificationSchedule}`} key={schedule.id}>
+                      <header>
+                        <div>
+                          <h3>{schedule.label}</h3>
+                          <p className="portal-muted">Customers · repeats daily · Asia/Kolkata</p>
+                        </div>
+                        <label className={styles.menuEditorCheckbox}>
+                          <input
+                            type="checkbox"
+                            checked={schedule.active}
+                            onChange={(event) => setNotificationSchedules((current) => current.map((item) =>
+                              item.id === schedule.id ? { ...item, active: event.target.checked } : item
+                            ))}
+                          />
+                          Enabled
+                        </label>
+                      </header>
+                      <label className={styles.menuEditorField}>
+                        Scheduled time
+                        <input
+                          type="time"
+                          value={schedule.send_time.slice(0, 5)}
+                          onChange={(event) => setNotificationSchedules((current) => current.map((item) =>
+                            item.id === schedule.id ? { ...item, send_time: `${event.target.value}:00` } : item
+                          ))}
+                        />
+                      </label>
+                      <label className={styles.menuEditorField}>
+                        Load a message template
+                        <select
+                          value=""
+                          onChange={(event) => {
+                            const template = NOTIFICATION_TEMPLATES.find((item) => item.id === event.target.value);
+                            if (!template) return;
+                            setNotificationSchedules((current) => current.map((item) =>
+                              item.id === schedule.id
+                                ? { ...item, title: template.title, body: template.body }
+                                : item
+                            ));
+                          }}
+                        >
+                          <option value="" disabled>Choose a prefilled message</option>
+                          {NOTIFICATION_TEMPLATES.map((template) => (
+                            <option value={template.id} key={template.id}>{template.title}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className={styles.menuEditorField}>
+                        Notification title
+                        <input
+                          required
+                          minLength={2}
+                          maxLength={80}
+                          value={schedule.title}
+                          onChange={(event) => setNotificationSchedules((current) => current.map((item) =>
+                            item.id === schedule.id ? { ...item, title: event.target.value } : item
+                          ))}
+                        />
+                      </label>
+                      <label className={styles.menuEditorField}>
+                        Message
+                        <textarea
+                          required
+                          minLength={2}
+                          maxLength={240}
+                          rows={3}
+                          value={schedule.body}
+                          onChange={(event) => setNotificationSchedules((current) => current.map((item) =>
+                            item.id === schedule.id ? { ...item, body: event.target.value } : item
+                          ))}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void saveNotificationSchedule(schedule)}
+                        disabled={Boolean(savingScheduleId)}
+                      >
+                        {savingScheduleId === schedule.id ? "Saving…" : "Save schedule"}
+                      </button>
+                    </article>
+                  ))
+                  : <p className="portal-muted">No automatic schedules found. Apply the notification schedule migration to enable them.</p>}
+            </section>
+
+            <section className={`portal-card ${styles.notificationComposer}`}>
+              <h2>Custom notification</h2>
+              <form onSubmit={sendNotification}>
+                <label className={styles.menuEditorField}>
+                  Title
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    value={notificationTitle}
+                    onChange={(event) => setNotificationTitle(event.target.value)}
+                    placeholder="Write a catchy title"
+                  />
+                </label>
+                <label className={styles.menuEditorField}>
+                  Message
+                  <textarea
+                    required
+                    minLength={2}
+                    maxLength={240}
+                    rows={3}
+                    value={notificationBody}
+                    onChange={(event) => setNotificationBody(event.target.value)}
+                    placeholder="Write your notification message"
+                  />
+                </label>
+                <label className={styles.menuEditorField}>
+                  Audience
+                  <select
+                    value={notificationAudience}
+                    onChange={(event) => setNotificationAudience(event.target.value)}
+                  >
+                    <option value="customers">Customers</option>
+                    <option value="staff">Staff</option>
+                    <option value="everyone">Everyone</option>
+                  </select>
+                </label>
+                <button type="submit" disabled={notificationSending}>
+                  {notificationSending ? "Sending…" : "Send now"}
+                </button>
+              </form>
+            </section>
+
+            <section className={styles.notificationTemplates}>
+              <h2>10 ready-to-use messages</h2>
+              <div className={styles.notificationTemplateGrid}>
+                {NOTIFICATION_TEMPLATES.map((template) => (
+                  <article className={`portal-card ${styles.notificationTemplate}`} key={template.id}>
+                    <h3>{template.title}</h3>
+                    <p>{template.body}</p>
+                    <button type="button" onClick={() => useNotificationTemplate(template)}>
+                      Use in custom message
+                    </button>
+                  </article>
                 ))}
               </div>
             </section>
-          </details>
+          </section>
+        ) : activeSection === "User" ? (
+          <section className={styles.usersPage}>
+            <header className={styles.usersHeader}>
+              <div>
+                <h1>Users</h1>
+                <p className={styles.menuIntro}>
+                  {customers.length.toLocaleString("en-IN")} registered customers
+                </p>
+              </div>
+            </header>
+            {customersError && <p role="alert" className="portal-error">{customersError}</p>}
+            {customersLoading && !customers.length
+              ? <p className="portal-muted">Loading users…</p>
+              : customers.length
+                ? (
+                  <div className={styles.usersTableWrap}>
+                    <table className={styles.usersTable}>
+                      <thead>
+                        <tr>
+                          <th scope="col">User</th>
+                          <th scope="col">Login type</th>
+                          <th scope="col">Status</th>
+                          <th scope="col">Last active</th>
+                          <th scope="col">Orders</th>
+                          <th scope="col">Member since</th>
+                          <th scope="col">WhatsApp</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {customers.map((customer) => {
+                          const whatsappUrl = getWhatsAppUrl(customer.phone, customer.name);
+                          const loginType = customer.providers?.length
+                            ? customer.providers.map((provider) => LOGIN_PROVIDER_LABELS[provider] || provider).join(", ")
+                            : "Unknown";
+                          return (
+                            <tr key={customer.id}>
+                              <td>
+                                <strong>{customer.name || customer.username || "Unnamed user"}</strong>
+                                {customer.email && <span>{customer.email}</span>}
+                                {customer.phone && <span>{customer.phone}</span>}
+                              </td>
+                              <td>{loginType}</td>
+                              <td>
+                                <span className={`${styles.userActivityBadge} ${
+                                  customer.isActive ? styles.userActive : styles.userInactive
+                                }`}>
+                                  {customer.isActive ? "Active now" : "Inactive"}
+                                </span>
+                              </td>
+                              <td>
+                                {customer.lastActiveAt
+                                  ? new Date(customer.lastActiveAt).toLocaleString("en-IN", {
+                                    day: "2-digit",
+                                    month: "short",
+                                    year: "numeric",
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                    timeZone: "Asia/Kolkata"
+                                  })
+                                  : "No activity recorded"}
+                              </td>
+                              <td>{Number(customer.orderCount || 0).toLocaleString("en-IN")}</td>
+                              <td>
+                                {customer.createdAt
+                                  ? new Date(customer.createdAt).toLocaleDateString("en-IN", {
+                                    day: "2-digit",
+                                    month: "short",
+                                    year: "numeric",
+                                    timeZone: "Asia/Kolkata"
+                                  })
+                                  : "—"}
+                              </td>
+                              <td>
+                                {whatsappUrl
+                                  ? (
+                                    <a
+                                      className={styles.whatsappButton}
+                                      href={whatsappUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                    >
+                                      Message
+                                    </a>
+                                  )
+                                  : <span className="portal-muted">No phone</span>}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+                : <p className="portal-muted">No users found.</p>}
+          </section>
+        ) : (
+          <section className={styles.placeholder}>
+            <h1>{activeSection}</h1>
+          </section>
+        )}
+      </main>
+      <button
+        type="button"
+        className={styles.menuToggle}
+        aria-label={menuOpen ? "Close admin menu" : "Open admin menu"}
+        aria-expanded={menuOpen}
+        aria-controls="admin-menu"
+        onClick={() => setMenuOpen((open) => !open)}
+      >
+        <span />
+        <span />
+        <span />
+      </button>
+      {menuOpen && (
+        <>
+          <button
+            type="button"
+            className={styles.backdrop}
+            aria-label="Close admin menu"
+            onClick={() => setMenuOpen(false)}
+          />
+          <aside id="admin-menu" className={styles.drawer} aria-label="Admin menu">
+            <header className={styles.drawerHeader}>
+              <strong>Menu</strong>
+              <button type="button" className={styles.closeButton} onClick={() => setMenuOpen(false)}>
+                Close
+              </button>
+            </header>
+            <nav className={styles.menuItems} aria-label="Admin sections">
+              {ADMIN_SECTIONS.map((section) => (
+                <button
+                  type="button"
+                  className={section === activeSection ? styles.menuItemActive : styles.menuItem}
+                  aria-current={section === activeSection ? "page" : undefined}
+                  key={section}
+                  onClick={() => {
+                    setActiveSection(section);
+                    setMenuOpen(false);
+                  }}
+                >
+                  {section}
+                </button>
+              ))}
+            </nav>
+            <button type="button" className={styles.logoutButton} onClick={signOut}>
+              Log out
+            </button>
+          </aside>
         </>
       )}
-      {message && <p role="status" className="portal-muted">{message}</p>}
-    </main>
+    </>
   );
 }

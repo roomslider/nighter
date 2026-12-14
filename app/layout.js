@@ -4,6 +4,7 @@ import { AppProviders } from "./app-providers";
 import AppNavigation from "./app-navigation";
 import PageTracker from "./page-tracker";
 import NativePushRegistration from "./native-push-registration";
+import CustomerActivityTracker from "./customer-activity-tracker";
 import { getSiteUrl } from "../lib/site-url.js";
 
 export const metadata = {
@@ -42,7 +43,7 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body><AppProviders><PageTracker /><NativePushRegistration />{children}<AppNavigation /></AppProviders></body>
+      <body><AppProviders><PageTracker /><NativePushRegistration /><CustomerActivityTracker />{children}<AppNavigation /></AppProviders></body>
     </html>
   );
 }
