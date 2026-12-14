@@ -1539,7 +1539,7 @@ export default function StaffPanel({ role }) {
                     order.queuedBehindDelivery
                       ? <p className="portal-muted">Pickup is available after your current delivery is complete.</p>
                       : <>
-                        <p className="portal-muted">Confirm pickup while at the kitchen with location sharing on.</p>
+                        <p className="portal-muted">Confirm pickup with location sharing on.</p>
                         <button disabled={busy} onClick={() => updateRiderStatus(order, "picked_up")}>
                           {busy ? "Saving…" : "Confirm pickup"}
                         </button>

@@ -13,7 +13,6 @@ import {
   workflowStatus
 } from "../../../../lib/order-workflow.js";
 import { verifyDeliveryOtp } from "../../../../lib/delivery-otp.js";
-import { getKitchenLocation } from "../../../../lib/kitchen-location.js";
 
 export const runtime = "nodejs";
 const RIDER_REJECTION_REASONS = ["Too far", "Vehicle issue", "Already handling deliveries"];
@@ -293,13 +292,6 @@ export async function PATCH(request) {
       if (!presence?.online || Date.now() - new Date(presence.updated_at).getTime() > 90_000 ||
           !Number.isFinite(presence.latitude) || !Number.isFinite(presence.longitude)) {
         return jsonError("Turn on location sharing to confirm pickup at the kitchen.", 409);
-      }
-      const kitchen = await getKitchenLocation(supabase);
-      if (distanceMeters(
-        { latitude: presence.latitude, longitude: presence.longitude },
-        kitchen
-      ) > 100) {
-        return jsonError("Pickup can be confirmed only within 100 metres of the kitchen.", 409);
       }
     }
 
