@@ -64,6 +64,8 @@ export default function StaffPanel({ role }) {
   const [daily, setDaily] = useState({ salesInr: 0, netEarningsInr: 0 });
   const [adminPreview, setAdminPreview] = useState(false);
   const [kitchenTab, setKitchenTab] = useState("orders");
+  const [cookAppMode, setCookAppMode] = useState(false);
+  const [nightRiderMode, setNightRiderMode] = useState(false);
   const [prepMinutes, setPrepMinutes] = useState("10");
   const [nativeAlertId, setNativeAlertId] = useState("");
   const [nativeAlertRejectionReason, setNativeAlertRejectionReason] = useState(
@@ -140,6 +142,16 @@ export default function StaffPanel({ role }) {
     const requested = new URLSearchParams(window.location.search).get("adminView") === "1";
     setAdminPreview(requested && session?.user.app_metadata?.role === "admin");
   }, [session]);
+
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("cookApp") === "1";
+    setCookAppMode(isNativeApp && isKitchen && requested);
+  }, [isNativeApp, isKitchen]);
+
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("nightRider") === "1";
+    setNightRiderMode(isNativeApp && role === "rider" && requested);
+  }, [isNativeApp, role]);
 
   useEffect(() => {
     if (!isNativeApp) return;
@@ -345,11 +357,16 @@ export default function StaffPanel({ role }) {
     if (!isNativeApp || !session || session.user.app_metadata?.role !== expectedRole ||
         nativePermissions?.notificationsEnabled !== true) return undefined;
     let active = true;
-    void syncNativeFcmToken().catch((error) => {
+    void syncNativeFcmToken().then(() => {
+      if (active && cookAppMode && isKitchen) {
+        setKitchenPushEnabled(true);
+        setKitchenSoundEnabled(true);
+      }
+    }).catch((error) => {
       if (active) setMessage(`Native push is not registered: ${error.message}`);
     });
     return () => { active = false; };
-  }, [isNativeApp, session, expectedRole, nativePermissions?.notificationsEnabled]);
+  }, [isNativeApp, session, expectedRole, nativePermissions?.notificationsEnabled, cookAppMode, isKitchen]);
 
   useEffect(() => {
     if (!isNativeApp || isKitchen || !shiftActive ||
@@ -734,7 +751,7 @@ export default function StaffPanel({ role }) {
   riderOffersRef.current = offers;
 
   useEffect(() => {
-    if (adminPreview || (isKitchen
+    if (cookAppMode || adminPreview || (isKitchen
       ? !kitchenSoundEnabled || !pendingKitchenOrders.length
       : !shiftActive || !offers.length)) return undefined;
     const timer = window.setInterval(() => {
@@ -744,7 +761,7 @@ export default function StaffPanel({ role }) {
       }
     }, isKitchen ? 3000 : 10000);
     return () => window.clearInterval(timer);
-  }, [shiftActive, isKitchen, kitchenSoundEnabled, pendingKitchenOrders.length, offers.length, adminPreview]);
+  }, [shiftActive, isKitchen, kitchenSoundEnabled, pendingKitchenOrders.length, offers.length, adminPreview, cookAppMode]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return undefined;
@@ -959,7 +976,7 @@ export default function StaffPanel({ role }) {
   }
 
   const isAuthorized = session?.user.app_metadata?.role === expectedRole || adminPreview;
-  const pageTitle = isKitchen ? "Nighters kitchen" : "nightriders";
+  const pageTitle = cookAppMode ? "Cook" : nightRiderMode ? "Night Rider" : isKitchen ? "Nighters kitchen" : "nightriders";
   const riderEarnings = riderHistory.reduce((total, order) => total + (order.earning_inr || 0), 0);
   const unpaidRiderEarnings = riderHistory.reduce((total, order) =>
     total + (order.payout_status === "paid" ? 0 : order.earning_inr || 0), 0);
@@ -1092,8 +1109,10 @@ export default function StaffPanel({ role }) {
           <h1>{pageTitle}</h1>
           {isAuthorized && !adminPreview && (
             <section className="portal-card kitchen-presence">
-              <span>{kitchenSoundEnabled && kitchenPushEnabled ? "Alerts enabled" : "Kitchen alerts"}</span>
-              {(!kitchenSoundEnabled || !kitchenPushEnabled) && (
+              <span>{kitchenSoundEnabled && kitchenPushEnabled
+                ? "Alerts enabled"
+                : cookAppMode ? "Setting up alerts…" : "Kitchen alerts"}</span>
+              {!cookAppMode && (!kitchenSoundEnabled || !kitchenPushEnabled) && (
                 <button type="button" disabled={busy} onClick={enableKitchenAlerts}>
                   {busy ? "Enabling…" : "Enable alerts"}
                 </button>
@@ -1188,7 +1207,7 @@ export default function StaffPanel({ role }) {
           )}
           {isKitchen && (
             <nav className="portal-tabs" aria-label="Kitchen sections">
-              {[
+              {!cookAppMode && [
                 ["orders", "Orders"],
                 ["reviews", "Reviews"],
                 ["earnings", "Earnings"]

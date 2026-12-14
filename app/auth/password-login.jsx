@@ -2,7 +2,14 @@
 
 import { useState } from "react";
 
-export default function PasswordLogin({ supabase, onMessage, customerMode = false, redirectTo }) {
+export default function PasswordLogin({
+  supabase,
+  onMessage,
+  onComplete,
+  submitLabel = "Sign in with password",
+  customerMode = false,
+  redirectTo
+}) {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -25,7 +32,7 @@ export default function PasswordLogin({ supabase, onMessage, customerMode = fals
     setBusy(true);
     onMessage("");
     try {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: identity.toLowerCase(),
         password
       });
@@ -35,6 +42,7 @@ export default function PasswordLogin({ supabase, onMessage, customerMode = fals
           : error.message);
       } else {
         setPassword("");
+        onComplete?.(data.session);
       }
     } catch (error) {
       onMessage(error.message || "Could not sign in.");
@@ -223,7 +231,7 @@ export default function PasswordLogin({ supabase, onMessage, customerMode = fals
         aria-label="Password"
       />
       <button type="button" disabled={busy || !supabase} onClick={signIn}>
-        {busy ? "Signing in…" : "Sign in with password"}
+        {busy ? "Signing in…" : submitLabel}
       </button>
     </div>
   );

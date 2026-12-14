@@ -22,6 +22,29 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    flavorDimensions += "edition"
+    productFlavors {
+        nighters {
+            dimension "edition"
+            applicationId "in.nighters.app"
+        }
+        cook {
+            dimension "edition"
+            applicationId "in.nighters.cook"
+            versionCode 1
+            versionName "1.0"
+            resValue "string", "app_name", "Cook"
+            resValue "string", "title_activity_main", "Cook"
+        }
+        rider {
+            dimension "edition"
+            applicationId "in.nighters.rider"
+            versionCode 1
+            versionName "1.0"
+            resValue "string", "app_name", "Night Rider"
+            resValue "string", "title_activity_main", "Night Rider"
+        }
+    }
     signingConfigs {
         release {
             if (releasePropertiesFile.exists()) {

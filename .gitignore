@@ -7,6 +7,7 @@ node_modules/
 *.sw?
 .*.sw?
 android/app/google-services.json
+android/app/src/*/google-services.json
 android/app/src/main/res/values/secrets.xml
 *.jks
 *.keystore

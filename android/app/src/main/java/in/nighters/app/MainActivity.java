@@ -2,6 +2,7 @@ package in.nighters.app;
 
 import com.getcapacitor.BridgeActivity;
 import android.net.Uri;
+import android.view.WindowManager;
 import android.webkit.WebView;
 
 public class MainActivity extends BridgeActivity {
@@ -9,6 +10,9 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(android.os.Bundle savedInstanceState) {
         registerPlugin(StaffNativePlugin.class);
         super.onCreate(savedInstanceState);
+        if (isCookApp() || isNightRiderApp()) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
         if (savedInstanceState == null) {
             getWindow().getDecorView().postDelayed(() -> openStaffRoute(getIntent()), 800);
         }
@@ -28,7 +32,19 @@ public class MainActivity extends BridgeActivity {
         String host = data.getHost();
         String role = data.getQueryParameter("role");
         String route;
-        if ("customer".equals(host) || "admin".equals(host)) {
+        if (isCookApp()) {
+            if (!"kitchen-order".equals(host) &&
+                !("staff".equals(host) && "kitchen".equals(role))) return;
+            route = "/kitchen?cookApp=1";
+            String orderId = data.getQueryParameter("orderId");
+            if (isUuid(orderId)) route += "&alertOrderId=" + orderId;
+        } else if (isNightRiderApp()) {
+            if (!"rider-offer".equals(host) &&
+                !("staff".equals(host) && "rider".equals(role))) return;
+            route = "/rider?nightRider=1";
+            String offerId = data.getQueryParameter("offerId");
+            if (isUuid(offerId)) route += "&alertOfferId=" + offerId;
+        } else if ("customer".equals(host) || "admin".equals(host)) {
             String path = data.getQueryParameter("path");
             if (path == null || !path.startsWith("/") || path.startsWith("//") || path.contains("\\")) return;
             if ("customer".equals(host) &&
@@ -48,6 +64,14 @@ public class MainActivity extends BridgeActivity {
         }
         WebView webView = getBridge().getWebView();
         loadStaffRouteWhenReady(webView, "https://nighters.in" + route, 0);
+    }
+
+    private boolean isCookApp() {
+        return "in.nighters.cook".equals(getPackageName());
+    }
+
+    private boolean isNightRiderApp() {
+        return "in.nighters.rider".equals(getPackageName());
     }
 
     private boolean isUuid(String value) {

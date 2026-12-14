@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
 import { landingPathForSession, safeLoginReturnPath } from "../../lib/role-routing.js";
+import PasswordLogin from "../auth/password-login";
 import PhoneOtpLogin from "../auth/phone-otp-login";
 
 function getReturnPath() {
@@ -16,9 +17,23 @@ export default function LoginPanel() {
   const [supabase, setSupabase] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [message, setMessage] = useState("");
+  const [loginMethod, setLoginMethod] = useState("otp");
 
   function redirectSession(session, fallback = getReturnPath()) {
     if (!session) return;
+    const role = session.user?.app_metadata?.role;
+    const destination = new URL(fallback, window.location.origin);
+    if (
+      (role === "rider" && destination.pathname === "/rider") ||
+      (role === "kitchen" && destination.pathname === "/kitchen")
+    ) {
+      router.replace(`${destination.pathname}${destination.search}${destination.hash}`);
+      return;
+    }
+    if (role === "customer" && ["/rider", "/kitchen"].includes(destination.pathname)) {
+      router.replace("/account");
+      return;
+    }
     router.replace(landingPathForSession(session, fallback));
   }
 
@@ -48,14 +63,33 @@ export default function LoginPanel() {
           <img src="/Gemini_Generated_Image_ro5v2rro5v2rro5v.jpeg" alt="" />
           <span className="loginEyebrow">WELCOME TO NIGHTERS</span>
         </div>
-        <h1>Login with mobile OTP</h1>
-        <p>Secure sign-in with SMS.</p>
+        <h1>{loginMethod === "email" ? "Sign in with email" : "Login with mobile OTP"}</h1>
+        <p>{loginMethod === "email"
+          ? "Rider and kitchen staff can sign in with their assigned email and password."
+          : "Secure sign-in with SMS."}</p>
         {authReady && (
-          <PhoneOtpLogin
-            supabase={supabase}
-            onMessage={setMessage}
-            onComplete={(session) => redirectSession(session)}
-          />
+          loginMethod === "email" ? (
+            <>
+              <PasswordLogin
+                supabase={supabase}
+                onMessage={setMessage}
+                onComplete={(session) => redirectSession(session)}
+                submitLabel="Sign in with email"
+              />
+              <div className="customerPasswordLinks">
+                <button type="button" onClick={() => { setLoginMethod("otp"); setMessage(""); }}>
+                  Back to mobile OTP
+                </button>
+              </div>
+            </>
+          ) : (
+            <PhoneOtpLogin
+              supabase={supabase}
+              onMessage={setMessage}
+              onComplete={(session) => redirectSession(session)}
+              onEmailLogin={() => { setLoginMethod("email"); setMessage(""); }}
+            />
+          )
         )}
         {message && <p role="status" className="portal-muted">{message}</p>}
       </section>

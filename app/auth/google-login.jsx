@@ -13,7 +13,7 @@ function getRedirectTo() {
   return `${window.location.origin}/login?next=${encodeURIComponent(next)}`;
 }
 
-export default function GoogleLogin({ supabase, onMessage, disabled = false }) {
+export default function GoogleLogin({ supabase, onMessage, disabled = false, onEmailLogin }) {
   const [busy, setBusy] = useState(false);
 
   async function signInWithProvider(provider, providerName) {
@@ -36,6 +36,21 @@ export default function GoogleLogin({ supabase, onMessage, disabled = false }) {
     <>
       <div className={styles.oauthDivider} aria-hidden="true"><span>or continue with</span></div>
       <div className={styles.oauthButtons}>
+        {onEmailLogin && (
+          <button
+            type="button"
+            className={styles.socialButton}
+            aria-label="Sign in with email"
+            title="Email login"
+            disabled={disabled}
+            onClick={onEmailLogin}
+          >
+            <svg className={styles.socialIcon} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2" stroke="currentColor" strokeWidth="1.8" />
+              <path d="m4 7 8 6 8-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
         <button
           type="button"
           className={styles.socialButton}

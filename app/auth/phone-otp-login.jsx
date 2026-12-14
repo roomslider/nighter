@@ -18,7 +18,8 @@ function normalizeIndianPhone(value) {
 export default function PhoneOtpLogin({
   supabase,
   onMessage,
-  onComplete
+  onComplete,
+  onEmailLogin
 }) {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
@@ -195,7 +196,12 @@ export default function PhoneOtpLogin({
           <button type="button" className={styles.sendButton} disabled={busy || !supabase} onClick={sendCode}>
             {busy ? "Sending…" : "Send code"}
           </button>
-          <GoogleLogin supabase={supabase} onMessage={onMessage} disabled={busy} />
+          <GoogleLogin
+            supabase={supabase}
+            onMessage={onMessage}
+            disabled={busy}
+            onEmailLogin={onEmailLogin}
+          />
         </div>
       ) : verifiedSession ? (
         <button type="button" disabled={busy} onClick={retryProfileSave}>

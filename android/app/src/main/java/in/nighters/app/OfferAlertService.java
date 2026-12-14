@@ -18,10 +18,14 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.IBinder;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -34,6 +38,8 @@ public class OfferAlertService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable timeout = this::stopSelf;
     private final Runnable ringRepeat = this::repeatRingtone;
+    private final Runnable vibrationRepeat = this::repeatVibration;
+    private Vibrator vibrator;
     private WindowManager windowManager;
     private View alertBubble;
 
@@ -43,6 +49,21 @@ public class OfferAlertService extends Service {
             handler.postDelayed(ringRepeat, 5_000L);
         }
     }
+
+    private void repeatVibration() {
+        if (vibrator == null || !vibrator.hasVibrator()) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(700L, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                vibrator.vibrate(700L);
+            }
+            handler.postDelayed(vibrationRepeat, 5_000L);
+        } catch (RuntimeException error) {
+            android.util.Log.w("NightersPush", "Android could not vibrate for the staff alert.", error);
+        }
+    }
+
     private int alertNotificationId;
     private boolean preserveFallbackNotification;
 
@@ -249,6 +270,18 @@ public class OfferAlertService extends Service {
     private void showBubble(String title, String body, String role, String type, String offerId, String orderId) {
         if (!Settings.canDrawOverlays(this)) return;
         removeBubble();
+        if ("in.nighters.cook".equals(getPackageName()) &&
+            "kitchen".equals(role) && "kitchen_order".equals(type) &&
+            orderId != null && !orderId.isEmpty()) {
+            showCookOrderOverlay(title, body, orderId);
+            return;
+        }
+        if ("in.nighters.rider".equals(getPackageName()) &&
+            "rider".equals(role) && "rider_offer".equals(type) &&
+            offerId != null && !offerId.isEmpty()) {
+            showNightRiderOverlay(title, body, offerId, orderId);
+            return;
+        }
         TextView bubble = new TextView(this);
         String label = "rider".equals(role) ? "RIDER OFFER" : "KITCHEN ORDER";
         bubble.setText("🔥 " + label + "\n" + (title == null ? "Nighters alert" : title) +
@@ -290,6 +323,138 @@ public class OfferAlertService extends Service {
         }
     }
 
+    private void showCookOrderOverlay(String title, String body, String orderId) {
+        showResponseOverlay(
+            title, body, "kitchen", "kitchen_order", null, orderId,
+            "Accept", "accept", "Reject", "reject"
+        );
+    }
+
+    private void showNightRiderOverlay(String title, String body, String offerId, String orderId) {
+        showResponseOverlay(
+            title, body, "rider", "rider_offer", offerId, orderId,
+            "Accept", "accept", "Decline", "decline"
+        );
+    }
+
+    private void showResponseOverlay(
+        String title,
+        String body,
+        String role,
+        String type,
+        String offerId,
+        String orderId,
+        String primaryLabel,
+        String primaryDecision,
+        String secondaryLabel,
+        String secondaryDecision
+    ) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        card.setElevation(dp(10));
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(Color.rgb(28, 23, 36));
+        background.setCornerRadius(dp(18));
+        background.setStroke(dp(1), Color.rgb(255, 138, 31));
+        card.setBackground(background);
+
+        TextView heading = new TextView(this);
+        heading.setText(title == null
+            ? "rider".equals(role) ? "New delivery offer" : "New kitchen order"
+            : title);
+        heading.setTextColor(Color.rgb(255, 184, 96));
+        heading.setTextSize(15);
+        heading.setTypeface(null, android.graphics.Typeface.BOLD);
+        card.addView(heading);
+
+        TextView details = new TextView(this);
+        details.setText(body == null || body.isEmpty() ? "This offer needs a response." : body);
+        details.setTextColor(Color.WHITE);
+        details.setTextSize(14);
+        details.setMaxWidth(dp(310));
+        details.setMaxLines(4);
+        LinearLayout.LayoutParams detailsParams = new LinearLayout.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT
+        );
+        detailsParams.topMargin = dp(6);
+        card.addView(details, detailsParams);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button primary = overlayButton(primaryLabel, Color.rgb(255, 138, 31));
+        Button secondary = overlayButton(secondaryLabel, Color.rgb(112, 45, 50));
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+            0,
+            dp(44),
+            1
+        );
+        actionParams.topMargin = dp(12);
+        actionParams.rightMargin = dp(6);
+        actions.addView(primary, actionParams);
+        LinearLayout.LayoutParams rejectParams = new LinearLayout.LayoutParams(
+            0,
+            dp(44),
+            1
+        );
+        rejectParams.topMargin = dp(12);
+        rejectParams.leftMargin = dp(6);
+        actions.addView(secondary, rejectParams);
+        card.addView(actions);
+
+        primary.setOnClickListener(view ->
+            respondToStaffAlert(role, type, offerId, orderId, primaryDecision));
+        secondary.setOnClickListener(view ->
+            respondToStaffAlert(role, type, offerId, orderId, secondaryDecision));
+        card.setOnClickListener(view -> startActivity(
+            alertLaunchIntent(this, role, type, offerId, orderId)
+        ));
+
+        int overlayType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            : WindowManager.LayoutParams.TYPE_PHONE;
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        );
+        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        params.y = dp(72);
+        try {
+            windowManager = getSystemService(WindowManager.class);
+            windowManager.addView(card, params);
+            alertBubble = card;
+        } catch (RuntimeException error) {
+            android.util.Log.w("NightersPush", "Could not display the Cook order overlay.", error);
+        }
+    }
+
+    private Button overlayButton(String label, int color) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setTextColor(Color.WHITE);
+        button.setTextSize(13);
+        button.setAllCaps(false);
+        button.setPadding(dp(8), 0, dp(8), 0);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(dp(10));
+        button.setBackground(background);
+        return button;
+    }
+
+    private void respondToStaffAlert(String role, String type, String offerId, String orderId, String decision) {
+        sendBroadcast(new Intent(this, OfferActionReceiver.class)
+            .putExtra("role", role)
+            .putExtra("type", type)
+            .putExtra("offerId", offerId)
+            .putExtra("orderId", orderId)
+            .putExtra("decision", decision));
+    }
+
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
@@ -306,6 +471,8 @@ public class OfferAlertService extends Service {
 
     private void startRingtone() {
         stopRingtone();
+        vibrator = getSystemService(Vibrator.class);
+        if (vibrator != null && vibrator.hasVibrator()) repeatVibration();
         Uri sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
         ringtone = RingtoneManager.getRingtone(this, sound);
         if (ringtone == null) return;
@@ -316,6 +483,11 @@ public class OfferAlertService extends Service {
 
     private void stopRingtone() {
         handler.removeCallbacks(ringRepeat);
+        handler.removeCallbacks(vibrationRepeat);
+        if (vibrator != null) {
+            vibrator.cancel();
+            vibrator = null;
+        }
         if (ringtone != null) {
             ringtone.stop();
             ringtone = null;
