@@ -5,7 +5,7 @@ import {
   customerNotificationWarning,
   notifyCustomerOrderStatusSafely
 } from "../../../../lib/customer-push.js";
-import { sendStaffPush } from "../../../../lib/staff-push.js";
+import { sendRiderOfferPushes, sendStaffPush } from "../../../../lib/staff-push.js";
 import {
   canTransition,
   firstName,
@@ -195,23 +195,7 @@ export async function PATCH(request) {
         p_accept: input.decision === "accept"
       });
       if (error) throw error;
-      if (data?.next?.status === "offered") {
-        try {
-          await sendStaffPush(supabase, [data.next.riderId], {
-            title: "New delivery offer",
-            body: `Order ${data.next.orderNumber} · accept within 2 minutes`,
-            url: "/rider",
-            tag: `rider-offer-${data.next.offerId}`,
-            role: "rider",
-            type: "rider_offer",
-            offerId: data.next.offerId,
-            orderId: data.next.orderId,
-            expiresAt: data.next.expiresAt
-          });
-        } catch (pushError) {
-          console.error("Could not notify the next rider:", pushError.message);
-        }
-      }
+      await sendRiderOfferPushes(supabase, data?.next);
       let customerNotification;
       if (data?.status === "accepted" && typeof data.orderId === "string") {
         try {

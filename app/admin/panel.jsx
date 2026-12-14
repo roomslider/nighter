@@ -894,13 +894,13 @@ export default function AdminPanel() {
           <label className="admin-order-status-control admin-rider-assignment">
             Rider assignment
             <select
-              value={order.pending_rider_id || order.assigned_rider_id || ""}
+              value={order.assigned_rider_id || ""}
               disabled={orderActionId === order.id}
               onChange={(event) => assignRider(order, event.target.value)}
             >
-              <option value="">Auto-assign · retries riders until accepted</option>
+              <option value="">Auto-assign · broadcast until a rider accepts</option>
               {staff.filter((member) => member.role === "rider" &&
-                (member.available || member.id === order.pending_rider_id || member.id === order.assigned_rider_id)
+                (member.available || member.id === order.assigned_rider_id)
               ).map((rider) => (
                 <option key={rider.id} value={rider.id}>
                   {rider.email}{rider.available ? " · available" : " · current offer/assignment"}
@@ -1272,7 +1272,7 @@ export default function AdminPanel() {
             <div className="admin-section-content">
               <div className="portal-row admin-readonly-links">
                 <a className="portal-button-link" href="#admin-orders">Manage kitchen orders</a>
-                <a className="portal-button-link" href="/rider?adminView=1">Open rider view · read-only</a>
+                <a className="portal-button-link" href="/rider?adminView=1">Open rider management</a>
               </div>
               {liveMap.customers.length || liveMap.riders.length ? (
                 <DeliveryMap

@@ -5,7 +5,7 @@ import {
   customerNotificationWarning,
   notifyCustomerOrderStatusSafely
 } from "../../../../lib/customer-push.js";
-import { sendStaffPush } from "../../../../lib/staff-push.js";
+import { sendRiderOfferPushes, sendStaffPush } from "../../../../lib/staff-push.js";
 import { readDeliveryOtp } from "../../../../lib/delivery-otp.js";
 import {
   ORDER_TRANSITIONS,
@@ -60,21 +60,6 @@ export async function GET(request) {
 
   const hasMoreHistory = status === "history" && data.length > 100;
   const visibleOrders = hasMoreHistory ? data.slice(0, 100) : data;
-  const pendingRiderIds = new Map();
-  if (visibleOrders.length && status !== "history") {
-    const { data: offers, error: offersError } = await supabase
-      .from("rider_order_offers")
-      .select("order_id,rider_id")
-      .in("order_id", visibleOrders.map((order) => order.id))
-      .eq("state", "offered")
-      .gt("expires_at", new Date().toISOString());
-    if (offersError) {
-      console.error("Could not load pending rider offers:", offersError.message);
-      return jsonError("Could not load pending rider assignments.", 500);
-    }
-    for (const offer of offers || []) pendingRiderIds.set(offer.order_id, offer.rider_id);
-  }
-
   return Response.json({
     orders: visibleOrders.map((order) => {
       const { delivery_otp_ciphertext, delivery_otp_iv, delivery_otp_tag, ...safeOrder } = order;
@@ -87,7 +72,6 @@ export async function GET(request) {
           tag: delivery_otp_tag
         }) : null,
         status,
-        pending_rider_id: pendingRiderIds.get(order.id) || null
       };
     }),
     ...(status === "history" ? { hasMore: hasMoreHistory } : {})
@@ -298,21 +282,14 @@ export async function PATCH(request) {
 
     let dispatch = assignment;
     if (assignment.status === "offered") {
-      try {
-        await sendStaffPush(supabase, [assignment.riderId], {
-          title: "New delivery offer",
-          body: `Order ${assignment.orderNumber} · accept within 2 minutes`,
-          url: "/rider",
-          tag: `rider-offer-${assignment.offerId}`,
-          role: "rider",
-          type: "rider_offer",
-          offerId: assignment.offerId,
-          orderId: assignment.orderId,
-          expiresAt: assignment.expiresAt
-        });
-      } catch (pushError) {
-        console.error("Could not notify the manually assigned rider:", pushError.message);
+      const { data: broadcast, error: broadcastError } = await supabase.rpc("dispatch_next_rider", {
+        p_order_id: input.orderId
+      });
+      if (broadcastError) {
+        console.error("Could not broadcast a manually assigned order:", broadcastError.message);
       }
+      dispatch = { ...assignment, broadcast };
+      await sendRiderOfferPushes(supabase, [assignment, broadcast]);
     } else {
       const { data, error } = await supabase.rpc("dispatch_next_rider", {
         p_order_id: input.orderId
@@ -322,23 +299,7 @@ export async function PATCH(request) {
         dispatch = { status: "queued" };
       } else {
         dispatch = data;
-        if (data?.status === "offered") {
-          try {
-            await sendStaffPush(supabase, [data.riderId], {
-              title: "New delivery offer",
-              body: `Order ${data.orderNumber} · accept within 2 minutes`,
-              url: "/rider",
-              tag: `rider-offer-${data.offerId}`,
-              role: "rider",
-              type: "rider_offer",
-              offerId: data.offerId,
-              orderId: data.orderId,
-              expiresAt: data.expiresAt
-            });
-          } catch (pushError) {
-            console.error("Could not notify the next rider:", pushError.message);
-          }
-        }
+        await sendRiderOfferPushes(supabase, data);
       }
     }
 
@@ -437,19 +398,7 @@ export async function PATCH(request) {
       });
       if (error) throw error;
       dispatch = data;
-      if (data?.status === "offered") {
-        await sendStaffPush(supabase, [data.riderId], {
-          title: "New delivery offer",
-          body: `Order ${data.orderNumber} · accept within 60 seconds`,
-          url: "/rider",
-          tag: `rider-offer-${data.offerId}`,
-          role: "rider",
-          type: "rider_offer",
-          offerId: data.offerId,
-          orderId: data.orderId,
-          expiresAt: data.expiresAt
-        });
-      }
+      await sendRiderOfferPushes(supabase, data);
     } catch (dispatchError) {
       console.error("Could not start rider dispatch:", dispatchError.message);
       dispatch = { status: "queued" };

@@ -77,13 +77,13 @@ export default function StaffPanel({ role }) {
   const [deliveryInputs, setDeliveryInputs] = useState({});
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [riderPresenceActionId, setRiderPresenceActionId] = useState("");
   const [activeWatchOrder, setActiveWatchOrder] = useState("");
   const [offers, setOffers] = useState([]);
   const [riderHistory, setRiderHistory] = useState([]);
   const [shiftActive, setShiftActive] = useState(false);
   const [kitchenSoundEnabled, setKitchenSoundEnabled] = useState(false);
   const [kitchenPushEnabled, setKitchenPushEnabled] = useState(false);
+  const [riderPushEnabled, setRiderPushEnabled] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [nativePermissions, setNativePermissions] = useState(null);
   const [clock, setClock] = useState(Date.now());
@@ -95,6 +95,8 @@ export default function StaffPanel({ role }) {
   const nativeLocationActive = useRef(false);
   const lastKnownCoordinates = useRef(null);
   const kitchenOrdersRef = useRef([]);
+  const riderAppSessionId = useRef("");
+  const lastRiderHeartbeatAt = useRef(0);
   const riderOffersRef = useRef([]);
   const notifiedIds = useRef(new Set());
   const handledNativeActions = useRef(new Set());
@@ -365,6 +367,7 @@ export default function StaffPanel({ role }) {
         setKitchenPushEnabled(true);
         setKitchenSoundEnabled(true);
       }
+      if (active && !isKitchen) setRiderPushEnabled(true);
     }).catch((error) => {
       if (active) setMessage(`Native push is not registered: ${error.message}`);
     });
@@ -412,6 +415,19 @@ export default function StaffPanel({ role }) {
         setManagedRiders(staffBody.staff.filter((member) => member.role === "rider"));
         setOffers([]);
         return;
+      }
+      if (!isKitchen && session?.user.app_metadata?.role === "rider" &&
+          Date.now() - lastRiderHeartbeatAt.current >= 20_000) {
+        try {
+          if (!riderAppSessionId.current) riderAppSessionId.current = crypto.randomUUID();
+          await api("/api/rider/session", {
+            method: "POST",
+            body: JSON.stringify({ sessionId: riderAppSessionId.current })
+          });
+          lastRiderHeartbeatAt.current = Date.now();
+        } catch (heartbeatError) {
+          setMessage(`Rider availability refresh failed: ${heartbeatError.message}`);
+        }
       }
       const body = await api(orderEndpoint);
       setOrders(body.orders);
@@ -494,7 +510,7 @@ export default function StaffPanel({ role }) {
       }
       if (!active || requestVersion !== shiftActionVersion.current) return;
       if (navigator.geolocation && !nativeLocationActive.current) watchRiderPresence();
-      setMessage(nativeLocationMessage || "Your online shift was restored. Rider availability will stay fresh while location sharing is active.");
+      setMessage(nativeLocationMessage || "Your shift was restored. Delivery offers arrive while you are signed in, even if location sharing is off.");
     }).catch((error) => {
       if (active && requestVersion === shiftActionVersion.current) setMessage(error.message);
     });
@@ -515,6 +531,13 @@ export default function StaffPanel({ role }) {
     setActiveWatchOrder("");
     if (!isKitchen && session?.user.app_metadata?.role === "rider") {
       try {
+        if (riderAppSessionId.current) {
+          await api("/api/rider/session", {
+            method: "DELETE",
+            body: JSON.stringify({ sessionId: riderAppSessionId.current })
+          });
+          riderAppSessionId.current = "";
+        }
         await api("/api/rider/location", { method: "DELETE" });
         await api("/api/rider/presence", {
           method: "POST",
@@ -523,6 +546,8 @@ export default function StaffPanel({ role }) {
       } catch (error) {
         setMessage(error.message);
       }
+      riderAppSessionId.current = "";
+      lastRiderHeartbeatAt.current = 0;
     }
     if (isNativeApp && session?.user.app_metadata?.role === "rider") {
       try {
@@ -635,6 +660,23 @@ export default function StaffPanel({ role }) {
       setKitchenPushEnabled(false);
       setKitchenSoundEnabled(await soundPromise);
       setMessage(error.message || "Could not enable kitchen alerts.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function enableRiderAlerts() {
+    setBusy(true);
+    try {
+      const pushMessage = await enablePushNotifications();
+      const soundAvailable = await playAlert();
+      setRiderPushEnabled([
+        "Push notifications are enabled.",
+        "Native notifications are enabled."
+      ].includes(pushMessage));
+      setMessage([pushMessage, soundAvailable ? "" : "Sound is unavailable in this browser."].filter(Boolean).join(" "));
+    } catch (error) {
+      setMessage(error.message || "Could not enable delivery alerts.");
     } finally {
       setBusy(false);
     }
@@ -766,7 +808,7 @@ export default function StaffPanel({ role }) {
   useEffect(() => {
     if (cookAppMode || adminPreview || (isKitchen
       ? !kitchenSoundEnabled || !pendingKitchenOrders.length
-      : !shiftActive || !offers.length)) return undefined;
+      : !offers.length)) return undefined;
     const timer = window.setInterval(() => {
       const hasAlerts = isKitchen ? kitchenOrdersRef.current.length : riderOffersRef.current.length;
       if (!document.hidden && hasAlerts) {
@@ -774,7 +816,7 @@ export default function StaffPanel({ role }) {
       }
     }, isKitchen ? 3000 : 10000);
     return () => window.clearInterval(timer);
-  }, [shiftActive, isKitchen, kitchenSoundEnabled, pendingKitchenOrders.length, offers.length, adminPreview, cookAppMode]);
+  }, [isKitchen, kitchenSoundEnabled, pendingKitchenOrders.length, offers.length, adminPreview, cookAppMode]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return undefined;
@@ -789,7 +831,7 @@ export default function StaffPanel({ role }) {
   }, []);
 
   useEffect(() => {
-    if (isNativeApp || adminPreview || (isKitchen ? !kitchenSoundEnabled : !shiftActive || !offers.length) ||
+    if (isNativeApp || adminPreview || (isKitchen ? !kitchenSoundEnabled : !offers.length) ||
         typeof Notification === "undefined" ||
         !("serviceWorker" in navigator) ||
         Notification.permission !== "granted") return undefined;
@@ -840,7 +882,7 @@ export default function StaffPanel({ role }) {
     };
     syncNotifications();
     return () => { active = false; };
-  }, [shiftActive, orders, offers, isKitchen, kitchenSoundEnabled, adminPreview, isNativeApp]);
+  }, [orders, offers, isKitchen, kitchenSoundEnabled, adminPreview, isNativeApp]);
 
   useEffect(() => {
     if (!shiftActive || !navigator.wakeLock?.request) return undefined;
@@ -943,24 +985,6 @@ export default function StaffPanel({ role }) {
       setMessage(error.message);
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function updateManagedRiderPresence(rider) {
-    setRiderPresenceActionId(rider.id);
-    try {
-      await api("/api/admin/riders/presence", {
-        method: "PATCH",
-        body: JSON.stringify({ riderId: rider.id, online: !rider.online })
-      });
-      await loadOrders();
-      setMessage(rider.online
-        ? `${rider.email} is now offline.`
-        : `${rider.email} is now online using their latest fresh location.`);
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      setRiderPresenceActionId("");
     }
   }
 
@@ -1177,14 +1201,14 @@ export default function StaffPanel({ role }) {
             <h1>{pageTitle}</h1>
             {isAuthorized && !adminPreview && (
               <section className="portal-card kitchen-presence rider-presence">
-                <span>{busy ? "Updating…" : shiftActive ? "Online" : "Offline"}</span>
+                <span>{busy ? "Updating location…" : shiftActive ? "Location sharing on" : "Location sharing off"}</span>
                 <label className={toggleStyles.switchLabel}>
                   <input
                     type="checkbox"
                     className={toggleStyles.switchCheckbox}
                     role="switch"
                     checked={shiftActive}
-                    aria-label={`Rider ${shiftActive ? "online" : "offline"}`}
+                    aria-label={`Rider location sharing ${shiftActive ? "on" : "off"}`}
                     disabled={busy}
                     onChange={(event) => {
                       if (event.target.checked) void startShift();
@@ -1220,6 +1244,12 @@ export default function StaffPanel({ role }) {
                     </span>
                   </span>
                 </label>
+                <small>Delivery offers arrive while you are signed in, even if location sharing is off.</small>
+                {!riderPushEnabled && (
+                  <button type="button" className="rider-sign-out" disabled={busy} onClick={enableRiderAlerts}>
+                    {busy ? "Enabling…" : "Enable delivery alerts"}
+                  </button>
+                )}
                 {installPrompt && <button type="button" className="rider-sign-out" onClick={installApp}>Install app</button>}
                 <button type="button" className="rider-sign-out" onClick={signOut}>Sign out</button>
               </section>
@@ -1316,20 +1346,13 @@ export default function StaffPanel({ role }) {
           )}
           {adminPreview && (
             <section className="portal-list">
-              <h2>Rider availability</h2>
+              <h2>Rider login status</h2>
               {managedRiders.length ? managedRiders.map((rider) => (
                 <article className="portal-card" key={rider.id}>
                   <strong>{rider.email}</strong>
                   <p className={rider.online ? "portal-success" : "portal-muted"}>
-                    {rider.online ? rider.available ? "Online · available" : "Online · assigned or holding an offer" : "Offline"}
+                    {rider.online ? rider.available ? "Signed in · available for offers" : "Signed in · has an active delivery" : "Not signed in"}
                   </p>
-                  <button
-                    className={rider.online ? "admin-button-secondary" : ""}
-                    disabled={riderPresenceActionId === rider.id}
-                    onClick={() => updateManagedRiderPresence(rider)}
-                  >
-                    {riderPresenceActionId === rider.id ? "Updating…" : rider.online ? "Set offline" : "Set online"}
-                  </button>
                 </article>
               )) : <p className="portal-muted">No rider accounts found.</p>}
             </section>

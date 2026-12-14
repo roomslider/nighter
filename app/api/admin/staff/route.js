@@ -41,33 +41,25 @@ export async function GET(request) {
     const riderIds = data.users
       .filter((user) => user.app_metadata?.role === "rider")
       .map((user) => user.id);
-    let presenceById = new Map();
+    const activeRiders = new Set();
     const ridersWithActiveOrders = new Set();
-    const ridersWithActiveOffers = new Set();
     if (riderIds.length) {
-      const [presenceResult, orderResult, offerResult] = await Promise.all([
-        supabase.from("rider_presence")
-          .select("rider_id,online,updated_at")
-          .in("rider_id", riderIds),
+      const [sessionResult, orderResult] = await Promise.all([
+        supabase.from("rider_app_sessions")
+          .select("rider_id")
+          .in("rider_id", riderIds)
+          .gt("last_seen_at", new Date(Date.now() - 90_000).toISOString()),
         supabase.from("orders")
           .select("assigned_rider_id")
           .in("assigned_rider_id", riderIds)
-          .in("workflow_status", ["accepted", "preparing", "ready", "picked_up", "out_for_delivery"]),
-        supabase.from("rider_order_offers")
-          .select("rider_id")
-          .in("rider_id", riderIds)
-          .eq("state", "offered")
-          .gt("expires_at", new Date().toISOString())
+          .in("workflow_status", ["accepted", "preparing", "ready", "picked_up", "out_for_delivery"])
       ]);
-      if (presenceResult.error || orderResult.error || offerResult.error) {
-        throw presenceResult.error || orderResult.error || offerResult.error;
+      if (sessionResult.error || orderResult.error) {
+        throw sessionResult.error || orderResult.error;
       }
-      presenceById = new Map((presenceResult.data || []).map((row) => [row.rider_id, row]));
+      for (const session of sessionResult.data || []) activeRiders.add(session.rider_id);
       for (const order of orderResult.data || []) {
         ridersWithActiveOrders.add(order.assigned_rider_id);
-      }
-      for (const offer of offerResult.data || []) {
-        ridersWithActiveOffers.add(offer.rider_id);
       }
     }
     const staff = data.users
@@ -77,12 +69,8 @@ export async function GET(request) {
         email: user.email,
         role: user.app_metadata.role,
         ...(user.app_metadata.role === "rider" ? {
-          online: Boolean(presenceById.get(user.id)?.online) &&
-            Date.now() - new Date(presenceById.get(user.id)?.updated_at || 0).getTime() < 120000,
-          available: Boolean(presenceById.get(user.id)?.online) &&
-            Date.now() - new Date(presenceById.get(user.id)?.updated_at || 0).getTime() < 120000 &&
-            !ridersWithActiveOrders.has(user.id) &&
-            !ridersWithActiveOffers.has(user.id)
+          online: activeRiders.has(user.id),
+          available: activeRiders.has(user.id) && !ridersWithActiveOrders.has(user.id)
         } : {})
       }));
     return Response.json({ staff });

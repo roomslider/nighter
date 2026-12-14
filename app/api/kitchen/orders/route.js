@@ -5,7 +5,7 @@ import {
   customerNotificationWarning,
   notifyCustomerOrderStatusSafely
 } from "../../../../lib/customer-push.js";
-import { sendStaffPush, staffUserIds } from "../../../../lib/staff-push.js";
+import { sendRiderOfferPushes, sendStaffPush, staffUserIds } from "../../../../lib/staff-push.js";
 import { canTransition, firstName, updateOrderWorkflow, workflowStatus } from "../../../../lib/order-workflow.js";
 
 export const runtime = "nodejs";
@@ -129,23 +129,7 @@ export async function PATCH(request) {
         const { data, error } = await supabase.rpc("dispatch_next_rider", { p_order_id: input.orderId });
         if (error) throw error;
         dispatch = data;
-        if (data?.status === "offered") {
-          try {
-            await sendStaffPush(supabase, [data.riderId], {
-              title: "New delivery offer",
-              body: `Order ${data.orderNumber} · accept within 2 minutes`,
-              url: "/rider",
-              tag: `rider-offer-${data.offerId}`,
-              role: "rider",
-              type: "rider_offer",
-              offerId: data.offerId,
-              orderId: input.orderId,
-              expiresAt: data.expiresAt
-            });
-          } catch (pushError) {
-            console.error("Could not notify the assigned rider:", pushError.message);
-          }
-        }
+        await sendRiderOfferPushes(supabase, data);
       } catch (dispatchError) {
         console.error("Could not start rider dispatch:", dispatchError.message);
         dispatch = { status: "queued" };
