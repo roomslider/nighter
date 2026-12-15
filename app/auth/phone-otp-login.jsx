@@ -36,7 +36,6 @@ export default function PhoneOtpLogin({
       const pasted = digits.slice(0, 6);
       setCode(pasted);
       otpInputs.current[Math.min(pasted.length, 5)]?.focus();
-      if (pasted.length === 6) void verifyOtp(pasted);
       return;
     }
 
@@ -46,7 +45,6 @@ export default function PhoneOtpLogin({
     ).join("");
     setCode(nextCode);
     if (digit && index < 5) otpInputs.current[index + 1]?.focus();
-    if (nextCode.length === 6) void verifyOtp(nextCode);
   }
 
   function handleOtpPaste(event) {
@@ -55,7 +53,6 @@ export default function PhoneOtpLogin({
     event.preventDefault();
     setCode(pasted);
     otpInputs.current[Math.min(pasted.length, 5)]?.focus();
-    if (pasted.length === 6) void verifyOtp(pasted);
   }
 
   function handleOtpKeyDown(index, event) {
@@ -243,6 +240,13 @@ export default function PhoneOtpLogin({
               ))}
             </div>
             {busy && <p className={styles.autoVerify} role="status">Verifying…</p>}
+            <button
+              type="submit"
+              className={styles.verifyButton}
+              disabled={busy || !supabase || code.length !== 6}
+            >
+              Verify code
+            </button>
             <button
               type="button"
               className={styles.changePhone}

@@ -237,6 +237,26 @@
   cursor: pointer;
 }
 
+.verificationForm .verifyButton {
+  width: min(100%, 300px);
+  min-height: 46px;
+  margin: 0 auto;
+  border: 1px solid var(--customer-accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--customer-accent) 12%, transparent);
+  color: var(--customer-text);
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
+}
+
+.verificationForm .verifyButton:hover:not(:disabled) {
+  background: var(--customer-accent);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--customer-accent) 30%, transparent);
+  color: #241608;
+  transform: translateY(-2px);
+}
+
 .verificationForm :disabled {
   cursor: not-allowed;
   opacity: 0.65;
