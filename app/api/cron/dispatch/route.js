@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
 import { sendStaffPush, staffUserIds } from "../../../../lib/staff-push.js";
-import { loadKitchenOrderSummaries } from "../../../../lib/kitchen-notifications.js";
+import { loadKitchenOrderDetails } from "../../../../lib/kitchen-notifications.js";
 import { sendUserFcm } from "../../../../lib/firebase-admin.js";
 
 export const runtime = "nodejs";
@@ -106,7 +106,7 @@ export async function GET(request) {
 
     const kitchenUsers = await staffUserIds(supabase, "kitchen");
     const adminUsers = await staffUserIds(supabase, "admin");
-    const kitchenSummaries = await loadKitchenOrderSummaries(supabase, kitchenAlerts || []);
+    const kitchenDetails = await loadKitchenOrderDetails(supabase, kitchenAlerts || []);
     const elapsedMinutes = (seconds) => Math.max(1, Math.ceil(Number(seconds || 0) / 60));
     const riderPushes = (offered || []).map((offer) => sendStaffPush(supabase, [offer.riderId], {
       title: "New delivery offer",
@@ -131,7 +131,7 @@ export async function GET(request) {
     }));
     const kitchenPushes = (kitchenAlerts || []).map((order) => sendStaffPush(supabase, kitchenUsers, {
       title: "New kitchen order",
-      body: `Order ${order.order_number}: ${kitchenSummaries.get(order.order_id) || "Order items unavailable"}`,
+      body: `Customer ${kitchenDetails.get(order.order_id)?.customerPhone || "••••"}: ${kitchenDetails.get(order.order_id)?.summary || "Order items unavailable"}`,
       url: "/kitchen",
       tag: `kitchen-order-${order.order_id}`,
       role: "kitchen",

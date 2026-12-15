@@ -25,6 +25,12 @@ const KITCHEN_COLUMNS = [
   { key: "ready", title: "Ready", statuses: ["ready"] }
 ];
 
+function kitchenOrderLabel(order) {
+  return order?.customer_phone_masked
+    ? `Customer ${order.customer_phone_masked}`
+    : `Order ${order?.order_number || ""}`;
+}
+
 function distanceMeters(first, second) {
   if (!first || !second) return Infinity;
   const radians = (degrees) => degrees * Math.PI / 180;
@@ -402,7 +408,7 @@ export default function StaffPanel({ role }) {
 
   async function loadOrders() {
     if (session?.user.app_metadata?.role !== expectedRole &&
-        !(adminPreview && session?.user.app_metadata?.role === "admin")) return;
+        !(adminPreview && session?.user.app_metadata?.role === "admin")) return false;
     try {
       if (adminPreview) {
         const [body, staffBody] = await Promise.all([
@@ -417,7 +423,7 @@ export default function StaffPanel({ role }) {
         })));
         setManagedRiders(staffBody.staff.filter((member) => member.role === "rider"));
         setOffers([]);
-        return;
+        return true;
       }
       if (!isKitchen && session?.user.app_metadata?.role === "rider" &&
           Date.now() - lastRiderHeartbeatAt.current >= 20_000) {
@@ -439,8 +445,10 @@ export default function StaffPanel({ role }) {
         setRiderHistory(body.history || []);
       }
       if (isKitchen) setDaily(body.daily || { salesInr: 0, netEarningsInr: 0 });
+      return true;
     } catch (error) {
       setMessage(error.message);
+      return false;
     }
   }
 
@@ -848,8 +856,8 @@ export default function StaffPanel({ role }) {
           tag: `kitchen-order-${order.id}`,
           title: order.status === "placed" ? "New kitchen order" : "Preparation is overdue",
           body: order.status === "placed"
-            ? `Order ${order.order_number} needs a response`
-            : `Order ${order.order_number} is past its estimated ready time`
+            ? `${kitchenOrderLabel(order)} needs a response`
+            : `${kitchenOrderLabel(order)} is past its estimated ready time`
         }))
       : riderOffersRef.current.map((offer) => ({
           tag: `rider-offer-${offer.id}`,
@@ -928,15 +936,33 @@ export default function StaffPanel({ role }) {
           ...(status === "accepted" ? { prepMinutes: Number(prepMinutes) } : {})
         })
       });
+      const updatedStatus = body.order?.workflow_status || status;
+      setOrders((current) => current.flatMap((item) => {
+        if (item.id !== order.id) return [item];
+        if (updatedStatus === "rejected") return [];
+        return [{ ...item, status: updatedStatus }];
+      }));
+      let alertStopWarning = "";
       if (isNativeApp && ["accepted", "rejected"].includes(status)) {
-        await NativeStaff.stopAlert();
         setNativeAlertId("");
+        try {
+          await NativeStaff.stopAlert();
+        } catch (error) {
+          alertStopWarning = `Order updated, but its alert could not be stopped: ${error.message}`;
+        }
       }
-      await loadOrders();
+      const refreshed = await loadOrders();
+      if (!refreshed) return;
       if (body.notificationWarning) {
-        setMessage(body.notificationWarning);
+        setMessage([alertStopWarning, body.notificationWarning].filter(Boolean).join(" "));
+      } else if (alertStopWarning) {
+        setMessage(alertStopWarning);
       } else if (status === "accepted" && body.dispatch?.status === "queued") {
         setMessage("Order accepted. It is queued and will retry automatically when a rider is online.");
+      } else if (status === "accepted") {
+        setMessage("Order accepted and moved to Preparing.");
+      } else if (status === "rejected") {
+        setMessage("Order rejected and removed from active orders.");
       }
     } catch (error) {
       setMessage(error.message);
@@ -1124,7 +1150,7 @@ export default function StaffPanel({ role }) {
             <p className="portal-muted">{isKitchen ? "New kitchen order" : "New rider offer"}</p>
             <h1 id="native-alert-title">
               {isKitchen
-                ? nativeAlertOrder ? `Order ${nativeAlertOrder.order_number}` : "Order details loading…"
+                ? nativeAlertOrder ? kitchenOrderLabel(nativeAlertOrder) : "Order details loading…"
                 : nativeAlertOffer ? `Order ${nativeAlertOffer.order.order_number}` : "Offer details loading…"}
             </h1>
             {isKitchen ? (
@@ -1289,7 +1315,7 @@ export default function StaffPanel({ role }) {
           <strong>{pendingKitchenOrders.some((order) => order.status === "placed")
             ? `${pendingKitchenOrders.filter((order) => order.status === "placed").length} new order(s) waiting`
             : "Preparation deadline passed"}</strong>
-          <span>{pendingKitchenOrders[0].order_number}</span>
+          <span>{kitchenOrderLabel(pendingKitchenOrders[0])}</span>
           <a href={`#kitchen-order-${pendingKitchenOrders[0].id}`}>Open order</a>
         </aside>
       )}
@@ -1411,7 +1437,7 @@ export default function StaffPanel({ role }) {
                         key={order.id}
                       >
                         <div className="portal-kitchen-order-meta">
-                          <h3>{order.order_number}</h3>
+                          <h3>{kitchenOrderLabel(order)}</h3>
                           <span>{elapsedTime(order.created_at, clock)}</span>
                         </div>
                         <p><strong>{order.customer_first_name}</strong></p>

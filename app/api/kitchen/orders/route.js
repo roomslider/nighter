@@ -7,6 +7,7 @@ import {
 } from "../../../../lib/customer-push.js";
 import { sendRiderOfferPushes, sendStaffPush, staffUserIds } from "../../../../lib/staff-push.js";
 import { canTransition, firstName, updateOrderWorkflow, workflowStatus } from "../../../../lib/order-workflow.js";
+import { maskPhoneSuffix } from "../../../../lib/masked-phone.js";
 
 export const runtime = "nodejs";
 
@@ -18,7 +19,7 @@ export async function GET(request) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from("orders")
-      .select("id,order_number,customer_name,delivery_notes,items,status,workflow_status,estimated_ready_at,created_at")
+      .select("id,order_number,customer_name,customer_phone,delivery_notes,items,status,workflow_status,estimated_ready_at,created_at")
       .in("workflow_status", ["placed", "accepted", "preparing", "ready"])
       .order("created_at", { ascending: true })
       .limit(100);
@@ -37,6 +38,7 @@ export async function GET(request) {
     const orders = data.map((order) => ({
       id: order.id,
       order_number: order.order_number,
+      customer_phone_masked: maskPhoneSuffix(order.customer_phone),
       customer_first_name: firstName(order.customer_name),
       items: (Array.isArray(order.items) ? order.items : []).map((item) => ({
         menu_item_id: item.menu_item_id,
