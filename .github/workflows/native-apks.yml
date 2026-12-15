@@ -1,0 +1,46 @@
+name: Build Nighters native staff APKs
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "native-apps/**"
+      - ".github/workflows/native-apks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native-apps
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build kitchen and rider APKs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          NIGHTERS_API_URL: ${{ secrets.NIGHTERS_API_URL }}
+        run: ./gradlew --no-daemon :kitchen:assembleDebug :rider:assembleDebug
+
+      - name: Upload installable APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: nighters-native-staff-apks
+          path: |
+            native-apps/kitchen/build/outputs/apk/debug/kitchen-debug.apk
+            native-apps/rider/build/outputs/apk/debug/rider-debug.apk
+          if-no-files-found: error
