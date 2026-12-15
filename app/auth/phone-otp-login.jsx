@@ -92,6 +92,13 @@ export default function PhoneOtpLogin({
   }
 
   async function finishLogin(session) {
+    const role = session.user?.app_metadata?.role;
+    if (role && role !== "customer") {
+      onMessage("");
+      onComplete(session);
+      return;
+    }
+
     const profileResponse = await fetch("/api/profile/phone", {
       method: "PUT",
       headers: {
