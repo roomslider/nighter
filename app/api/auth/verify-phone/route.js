@@ -87,7 +87,8 @@ export async function POST(request) {
       session: {
         access_token: data.session.access_token,
         refresh_token: data.session.refresh_token
-      }
+      },
+      role: data.user?.app_metadata?.role || ""
     });
   } catch (error) {
     console.error("Could not verify customer phone OTP:", error.message);
