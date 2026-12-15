@@ -9,7 +9,6 @@ import { useCart, useMenu } from "../app-providers";
 import DeliveryTracker from "./delivery-tracker";
 import CurrentOrderTracking from "./current-order-tracking";
 import OrderNotificationsPrompt from "./order-notifications-prompt";
-import OrderChat from "../chat/order-chat";
 import OrderReview from "../reviews/order-review";
 import { getCompactOrderTimeline, getOrderUpdateCopy } from "../../lib/order-update-copy.js";
 
@@ -375,7 +374,6 @@ export default function AccountPanel({
                       })}
                   </ol>
                 )}
-                <OrderChat orderId={order.id} accessToken={session.access_token} />
                 {order.status === "delivered" &&
                   <OrderReview orderId={order.id} accessToken={session.access_token} items={order.items} />}
               </article>

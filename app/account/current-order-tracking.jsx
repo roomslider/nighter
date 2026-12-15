@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import DeliveryTracker, { DeliveryRiderCard } from "./delivery-tracker";
 import OrderNotificationsPrompt from "./order-notifications-prompt";
-import OrderChat from "../chat/order-chat";
 import OrderReview from "../reviews/order-review";
 import { getOrderUpdateCopy } from "../../lib/order-update-copy.js";
 import styles from "./current-order-tracking.module.css";
@@ -268,7 +267,6 @@ export default function CurrentOrderTracking({
                 </div>
               </section>
 
-              <OrderChat orderId={order.id} accessToken={session.access_token} />
             </>
           ) : (
             <section className={styles.infoCard}>

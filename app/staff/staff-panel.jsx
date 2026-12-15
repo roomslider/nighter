@@ -7,7 +7,6 @@ import { Capacitor } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { NativeStaff } from "../../lib/native-staff-plugin.js";
 import DeliveryMap from "../maps/delivery-map";
-import OrderChat from "../chat/order-chat";
 import StaffReviews from "../reviews/staff-reviews";
 import PasswordLogin from "../auth/password-login";
 import toggleStyles from "./pixel-toggle.module.css";
@@ -1449,7 +1448,6 @@ export default function StaffPanel({ role }) {
                             {Date.parse(order.estimated_ready_at) <= clock ? " · OVERDUE" : ""}
                           </p>
                         )}
-                        <OrderChat orderId={order.id} accessToken={session.access_token} />
                         <p className="portal-muted">Elapsed since order placed</p>
                         {!adminPreview && <div className="portal-form">
                           {order.status === "placed" && (
@@ -1536,8 +1534,6 @@ export default function StaffPanel({ role }) {
                   {adminPreview && order.status === "out_for_delivery" && order.deliveryOtp && (
                     <p className="portal-success">Delivery OTP · <strong>{order.deliveryOtp}</strong></p>
                   )}
-                  {["picked_up", "out_for_delivery"].includes(order.status) &&
-                    <OrderChat orderId={order.id} accessToken={session.access_token} />}
                   {!adminPreview && <a
                     className="portal-button-link"
                     href="/contact"
