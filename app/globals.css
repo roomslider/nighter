@@ -115,6 +115,9 @@ button, input, textarea, select { font: inherit; }
 .portal-kitchen-column-header h2, .portal-kitchen-order-meta h3 { margin: 0; }
 .portal-kitchen-column-header > span, .portal-kitchen-order-meta > span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .portal-kitchen-order { margin: 12px 0 0; }
+.kitchen-order-items { display: grid; gap: 7px; margin: 10px 0; padding: 0; list-style: none; }
+.kitchen-order-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 8px 10px; border-radius: 9px; background: #100f16; }
+.kitchen-order-item strong { color: #ffad5c; white-space: nowrap; }
 .portal-kitchen-new .portal-kitchen-order { border-top: 3px solid #d62400; }
 .portal-kitchen-preparing .portal-kitchen-order { border-top: 3px solid #fc8f1a; }
 .portal-kitchen-ready .portal-kitchen-order { border-top: 3px solid #f35d3b; }

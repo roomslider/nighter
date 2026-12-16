@@ -30,6 +30,20 @@ function kitchenOrderLabel(order) {
     : `Order ${order?.order_number || ""}`;
 }
 
+function KitchenOrderItems({ items }) {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  return (
+    <ul className="kitchen-order-items" aria-label="Order items">
+      {items.map((item, index) => (
+        <li className="kitchen-order-item" key={`${item.menu_item_id || item.name}-${index}`}>
+          <span>{item.name}</span>
+          <strong>× {item.quantity}</strong>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function distanceMeters(first, second) {
   if (!first || !second) return Infinity;
   const radians = (degrees) => degrees * Math.PI / 180;
@@ -124,13 +138,39 @@ export default function StaffPanel({ role }) {
     }
     const client = createBrowserClient(url, key);
     setSupabase(client);
-    client.auth.getSession().then(({ data, error }) => {
-      if (error) setMessage("Could not load the staff session.");
-      setSession(data.session);
-      setAuthReady(true);
-    });
     const { data: listener } = client.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
+    let active = true;
+    const initializeSession = async () => {
+      try {
+        if (isNativeApp && isKitchen) {
+          await NativeStaff.pauseKitchenMonitor();
+          const nativeSession = await NativeStaff.getKitchenSession();
+          if (nativeSession.access_token && nativeSession.refresh_token) {
+            const { data, error } = await client.auth.setSession({
+              access_token: nativeSession.access_token,
+              refresh_token: nativeSession.refresh_token
+            });
+            if (error) throw error;
+            if (active) setSession(data.session);
+            return;
+          }
+        }
+        const { data, error } = await client.auth.getSession();
+        if (error) setMessage("Could not load the staff session.");
+        if (active) setSession(data.session);
+      } catch (error) {
+        if (active) {
+          setMessage(`Could not restore the kitchen session: ${error.message}`);
+          const { data } = await client.auth.getSession();
+          setSession(data.session);
+        }
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    };
+    void initializeSession();
     return () => {
+      active = false;
       listener.subscription.unsubscribe();
       for (const id of watchIds.current.values()) navigator.geolocation?.clearWatch(id);
       watchIds.current.clear();
@@ -367,7 +407,7 @@ export default function StaffPanel({ role }) {
   }, [isNativeApp, session, expectedRole, shiftActive]);
 
   useEffect(() => {
-    if (!isNativeApp || !session || session.user.app_metadata?.role !== expectedRole ||
+    if (!authReady || !isNativeApp || !session || session.user.app_metadata?.role !== expectedRole ||
         nativePermissions?.notificationsEnabled !== true) return undefined;
     let active = true;
     void syncNativeFcmToken().then(() => {
@@ -380,7 +420,34 @@ export default function StaffPanel({ role }) {
       if (active) setMessage(`Native push is not registered: ${error.message}`);
     });
     return () => { active = false; };
-  }, [isNativeApp, session, expectedRole, nativePermissions?.notificationsEnabled, cookAppMode, isKitchen]);
+  }, [authReady, isNativeApp, session, expectedRole, nativePermissions?.notificationsEnabled, cookAppMode, isKitchen]);
+
+  useEffect(() => {
+    if (!isNativeApp || !isKitchen || !authReady || !nativePermissions) return;
+    if (session?.user.app_metadata?.role === "kitchen" &&
+        session.access_token && session.refresh_token &&
+        nativePermissions.overlayAllowed === true) {
+      void NativeStaff.startKitchenMonitor({
+        role: "kitchen",
+        accessToken: session.access_token,
+        refreshToken: session.refresh_token
+      }).catch((error) => {
+        setMessage(`Kitchen order bubble could not start: ${error.message}`);
+      });
+    } else if (!session) {
+      void NativeStaff.stopKitchenMonitor().catch((error) => {
+        setMessage(`Kitchen order bubble could not stop: ${error.message}`);
+      });
+    }
+  }, [
+    isNativeApp,
+    isKitchen,
+    authReady,
+    nativePermissions,
+    session?.user.app_metadata?.role,
+    session?.access_token,
+    session?.refresh_token
+  ]);
 
   useEffect(() => {
     if (!isNativeApp || isKitchen || !shiftActive ||
@@ -530,17 +597,24 @@ export default function StaffPanel({ role }) {
   }, [session, isKitchen, riderLocationPermissionsReady]);
 
   useEffect(() => {
-    if (session?.user.app_metadata?.role !== expectedRole &&
-        !(adminPreview && session?.user.app_metadata?.role === "admin")) return;
+    if (!authReady || (session?.user.app_metadata?.role !== expectedRole &&
+        !(adminPreview && session?.user.app_metadata?.role === "admin"))) return;
     loadOrders();
     const interval = window.setInterval(loadOrders, 8000);
     return () => window.clearInterval(interval);
-  }, [session, expectedRole, adminPreview]);
+  }, [authReady, session, expectedRole, adminPreview]);
 
   async function signOut() {
     for (const id of watchIds.current.values()) navigator.geolocation?.clearWatch(id);
     watchIds.current.clear();
     setActiveWatchOrder("");
+    if (isNativeApp && session?.user.app_metadata?.role === "kitchen") {
+      try {
+        await NativeStaff.stopKitchenMonitor();
+      } catch (error) {
+        setMessage(`Could not stop the kitchen order bubble: ${error.message}`);
+      }
+    }
     if (!isKitchen && session?.user.app_metadata?.role === "rider") {
       try {
         if (riderAppSessionId.current) {
@@ -1156,6 +1230,7 @@ export default function StaffPanel({ role }) {
               nativeAlertOrder ? (
                 <>
                   <p>This order needs your response.</p>
+                  <KitchenOrderItems items={nativeAlertOrder.items} />
                   <label>
                     Preparation estimate
                     <select value={prepMinutes} onChange={(event) => setPrepMinutes(event.target.value)}>
@@ -1440,7 +1515,7 @@ export default function StaffPanel({ role }) {
                           <span>{elapsedTime(order.created_at, clock)}</span>
                         </div>
                         <p><strong>{order.customer_first_name}</strong></p>
-                        <p className="portal-muted">{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</p>
+                        <KitchenOrderItems items={order.items} />
                         {order.notes && <p className="portal-muted">Notes: {order.notes}</p>}
                         {order.estimated_ready_at && ["accepted", "preparing"].includes(order.status) && (
                           <p className={Date.parse(order.estimated_ready_at) <= clock ? "kitchen-overdue" : "portal-muted"}>

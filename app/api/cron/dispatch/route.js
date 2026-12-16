@@ -131,7 +131,7 @@ export async function GET(request) {
     }));
     const kitchenPushes = (kitchenAlerts || []).map((order) => sendStaffPush(supabase, kitchenUsers, {
       title: "New kitchen order",
-      body: `Customer ${kitchenDetails.get(order.order_id)?.customerPhone || "••••"}: ${kitchenDetails.get(order.order_id)?.summary || "Order items unavailable"}`,
+      body: `Customer ${kitchenDetails.get(order.order_id)?.customerPhone || "••••"}:\n${kitchenDetails.get(order.order_id)?.summary || "Order items unavailable"}`,
       url: "/kitchen",
       tag: `kitchen-order-${order.order_id}`,
       role: "kitchen",
