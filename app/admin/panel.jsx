@@ -102,6 +102,12 @@ export default function AdminPanel() {
   const [summary, setSummary] = useState(null);
   const [summaryError, setSummaryError] = useState("");
   const [adminOrders, setAdminOrders] = useState([]);
+  const [orderRiders, setOrderRiders] = useState([]);
+  const [orderRidersLoading, setOrderRidersLoading] = useState(false);
+  const [orderRidersError, setOrderRidersError] = useState("");
+  const [orderRiderSelection, setOrderRiderSelection] = useState({});
+  const [orderRiderAssigningId, setOrderRiderAssigningId] = useState("");
+  const [manualRiderOffers, setManualRiderOffers] = useState({});
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState("");
   const [orderCancelTargetId, setOrderCancelTargetId] = useState("");
@@ -388,6 +394,7 @@ export default function AdminPanel() {
 
     let active = true;
     setOrdersLoading(true);
+    setOrderRidersLoading(true);
     const loadOrders = async () => {
       try {
         const response = await fetch("/api/admin/orders", {
@@ -406,12 +413,36 @@ export default function AdminPanel() {
         if (active) setOrdersLoading(false);
       }
     };
+    const loadOrderRiders = async () => {
+      try {
+        const response = await fetch("/api/admin/staff", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store"
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not load riders.");
+        if (active) {
+          setOrderRiders((body.staff || []).filter((member) => member.role === "rider"));
+          setOrderRidersError("");
+        }
+      } catch (error) {
+        if (active) {
+          setOrderRiders([]);
+          setOrderRidersError(error.message);
+        }
+      } finally {
+        if (active) setOrderRidersLoading(false);
+      }
+    };
 
     void loadOrders();
+    void loadOrderRiders();
     const interval = window.setInterval(loadOrders, 15_000);
+    const ridersInterval = window.setInterval(loadOrderRiders, 30_000);
     return () => {
       active = false;
       window.clearInterval(interval);
+      window.clearInterval(ridersInterval);
     };
   }, [activeSection, session]);
 
@@ -502,6 +533,49 @@ export default function AdminPanel() {
       setOrderActionError(error.message);
     } finally {
       setOrderCancellingId("");
+    }
+  }
+
+  async function assignAdminOrderRider(order) {
+    const riderId = orderRiderSelection[order.id];
+    if (!session?.access_token || !riderId || orderRiderAssigningId) return;
+
+    setOrderRiderAssigningId(order.id);
+    setOrderActionError("");
+    setOrderActionMessage("");
+    try {
+      const response = await fetch("/api/admin/orders", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({ orderId: order.id, riderId })
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not assign this rider.");
+      setAdminOrders((current) => current.map((item) =>
+        item.id === order.id
+          ? {
+            ...item,
+            ...body.order,
+            status: body.order.workflow_status || item.status
+          }
+          : item
+      ));
+      setOrderRiderSelection((current) => ({ ...current, [order.id]: "" }));
+      const rider = orderRiders.find((item) => item.id === riderId);
+      setManualRiderOffers((current) => ({
+        ...current,
+        [order.id]: { riderId, expiresAt: Date.now() + 120_000 }
+      }));
+      setOrderActionMessage(
+        `Manual offer for ${order.order_number} sent to ${rider?.email || "the rider"}.`
+      );
+    } catch (error) {
+      setOrderActionError(error.message);
+    } finally {
+      setOrderRiderAssigningId("");
     }
   }
 
@@ -906,6 +980,7 @@ export default function AdminPanel() {
           <section className={styles.orders}>
             <h1>Orders</h1>
             {ordersError && <p role="status" className="portal-error">{ordersError}</p>}
+            {orderRidersError && <p role="status" className="portal-error">{orderRidersError}</p>}
             {orderActionError && <p role="alert" className="portal-error">{orderActionError}</p>}
             {orderActionMessage && <p role="status" className="portal-success">{orderActionMessage}</p>}
             {ordersLoading && !adminOrders.length
@@ -916,6 +991,11 @@ export default function AdminPanel() {
                     Number.isFinite(order.delivery_longitude);
                   const statusLabel = ORDER_STATUS_LABELS[order.status] ||
                     order.status.replaceAll("_", " ");
+                  const manualOffer = manualRiderOffers[order.id];
+                  const manualOfferPending = manualOffer?.expiresAt > Date.now();
+                  const manualOfferRider = orderRiders.find(
+                    (rider) => rider.id === manualOffer?.riderId
+                  );
                   return (
                     <article className={`portal-card ${styles.orderCard}`} key={order.id}>
                       <div className={styles.orderHeading}>
@@ -933,6 +1013,61 @@ export default function AdminPanel() {
                         ₹{order.total_inr} · {order.payment_method || "Payment not listed"} ·{" "}
                         {new Date(order.created_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
                       </p>
+                      {order.assigned_rider_id && (
+                        <p className="portal-muted">
+                          Assigned rider · {orderRiders.find((rider) => rider.id === order.assigned_rider_id)?.email || "Assigned"}
+                        </p>
+                      )}
+                      {!order.assigned_rider_id &&
+                        ["accepted", "preparing", "ready"].includes(order.status) && (
+                          manualOfferPending ? (
+                            <p className="portal-muted">
+                              Manual offer sent to {manualOfferRider?.email || "the rider"} · awaiting response.
+                            </p>
+                          ) : <div className={styles.orderRiderAssignment}>
+                            <label>
+                              Assign a rider
+                              <select
+                                value={orderRiderSelection[order.id] || ""}
+                                disabled={orderRidersLoading || Boolean(orderRiderAssigningId)}
+                                onChange={(event) => setOrderRiderSelection((current) => ({
+                                  ...current,
+                                  [order.id]: event.target.value
+                                }))}
+                              >
+                                <option value="">
+                                  {orderRidersLoading
+                                    ? "Loading riders…"
+                                    : orderRiders.length
+                                      ? "Select rider"
+                                      : "No rider accounts found"}
+                                </option>
+                                {orderRiders.map((rider) => (
+                                  <option
+                                    key={rider.id}
+                                    value={rider.id}
+                                    disabled={!rider.available}
+                                  >
+                                    {rider.email || "Rider"} · {!rider.available
+                                      ? "busy"
+                                      : rider.online
+                                        ? "online"
+                                        : "offline"}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <button
+                              type="button"
+                              disabled={!orderRiderSelection[order.id] ||
+                                Boolean(orderRiderAssigningId) ||
+                                orderRidersLoading}
+                              onClick={() => void assignAdminOrderRider(order)}
+                            >
+                              {orderRiderAssigningId === order.id ? "Assigning…" : "Assign rider"}
+                            </button>
+                          </div>
+                        )}
                       {order.deliveryOtp && (
                         <p className="portal-success">Delivery OTP · <strong>{order.deliveryOtp}</strong> · Valid until delivery</p>
                       )}

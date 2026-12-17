@@ -416,6 +416,53 @@
   margin: 0;
 }
 
+.orderRiderAssignment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.orderRiderAssignment label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.orderRiderAssignment select {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #393341;
+  border-radius: 9px;
+  background: #121119;
+  color: var(--text);
+  font: inherit;
+}
+
+.orderRiderAssignment button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #554637;
+  border-radius: 9px;
+  background: #21180f;
+  color: #ffc078;
+  cursor: pointer;
+}
+
+.orderRiderAssignment button:disabled,
+.orderRiderAssignment select:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+@media (max-width: 520px) {
+  .orderRiderAssignment {
+    grid-template-columns: 1fr;
+  }
+}
+
 .cancelOrderForm {
   display: grid;
   gap: 10px;
