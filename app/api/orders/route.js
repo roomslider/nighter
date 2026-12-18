@@ -10,6 +10,7 @@ import { couponDiscountInr, isCouponActive, normalizeCouponCode } from "../../..
 import { canTransition, updateOrderWorkflow, workflowStatus } from "../../../lib/order-workflow.js";
 import { MINIMUM_ORDER_TOTAL_INR } from "../../../lib/order-pricing.js";
 import { createDeliveryOtp, readDeliveryOtp } from "../../../lib/delivery-otp.js";
+import { deliveryConfigFromSettings, isDeliveryAvailable } from "../../../lib/delivery-config.js";
 
 export const runtime = "nodejs";
 
@@ -141,7 +142,8 @@ export async function POST(request) {
     .select("key,value")
     .in("key", [
       "minimum_order_total",
-      "kitchen_commission_percent", "rider_share_percent", "platform_share_percent", "restaurant_open"
+      "kitchen_commission_percent", "rider_share_percent", "platform_share_percent", "restaurant_open",
+      "kitchen_latitude", "kitchen_longitude", "delivery_radius_km"
     ]);
   if (settingsError) {
     console.error("Could not load checkout pricing settings:", settingsError.message);
@@ -150,6 +152,10 @@ export async function POST(request) {
   const settings = Object.fromEntries((settingsRows || []).map(({ key, value }) => [key, value]));
   if (settings.restaurant_open === false) {
     return jsonError("The restaurant is closed right now. Please try again later.", 409);
+  }
+  const deliveryConfig = deliveryConfigFromSettings(settings);
+  if (!isDeliveryAvailable({ latitude, longitude }, deliveryConfig.hub, deliveryConfig.radiusKm)) {
+    return jsonError("The delivery location is outside our service area.", 422);
   }
   const menuById = new Map(menuRows.map((item) => [item.id, item]));
   const orderItems = [];

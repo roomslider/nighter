@@ -1,6 +1,7 @@
-import { requireAdmin } from "../../../../lib/auth.js";
+import { hasActiveCustomerBlock, requireAdmin } from "../../../../lib/auth.js";
 import { jsonError } from "../../../../lib/http.js";
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
+import { handleAdminCustomerBlock } from "../../../../lib/admin-customer-block.js";
 
 export const runtime = "nodejs";
 
@@ -100,7 +101,8 @@ export async function GET(request) {
         orderCount: orderCounts.get(profile.id) || 0,
         createdAt: account?.created_at || profile.updated_at,
         lastActiveAt,
-        isActive: lastActiveAt ? Date.parse(lastActiveAt) >= activeCutoff : false
+        isActive: lastActiveAt ? Date.parse(lastActiveAt) >= activeCutoff : false,
+        isBlocked: hasActiveCustomerBlock(account)
       };
     });
 
@@ -117,7 +119,8 @@ export async function GET(request) {
         orderCount: orderCounts.get(account.id) || 0,
         createdAt: account.created_at || account.updated_at || null,
         lastActiveAt,
-        isActive: lastActiveAt ? Date.parse(lastActiveAt) >= activeCutoff : false
+        isActive: lastActiveAt ? Date.parse(lastActiveAt) >= activeCutoff : false,
+        isBlocked: hasActiveCustomerBlock(account)
       });
     }
     customers.sort((left, right) =>
@@ -128,4 +131,8 @@ export async function GET(request) {
     console.error("Could not load customer profiles:", error.message);
     return jsonError("Could not load customer profiles.", 500);
   }
+}
+
+export async function PATCH(request) {
+  return handleAdminCustomerBlock(request);
 }
