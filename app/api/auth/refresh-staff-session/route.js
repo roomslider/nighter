@@ -28,8 +28,8 @@ export async function POST(request) {
       return jsonError("Your sign-in expired. Please sign in again.", 401);
     }
     const role = data.user?.app_metadata?.role;
-    if (role !== "kitchen" && role !== "rider") {
-      return jsonError("This app is for kitchen and rider accounts.", 403);
+    if (role !== "kitchen" && role !== "rider" && role !== "admin") {
+      return jsonError("This app is for kitchen, rider, and admin accounts.", 403);
     }
     return Response.json({
       session: {
