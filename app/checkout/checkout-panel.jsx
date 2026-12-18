@@ -12,7 +12,7 @@ import { NativeStaff } from "../../lib/native-staff-plugin.js";
 import { getDefaultDeliveryAddress } from "../../lib/delivery-location.js";
 import OrderSummary from "./order-summary";
 import { MINIMUM_ORDER_TOTAL_INR } from "../../lib/order-pricing.js";
-import { DELIVERY_HUB, isDeliveryAvailable } from "../../lib/delivery-config.js";
+import { DELIVERY_HUB, DELIVERY_RADIUS_KM, isDeliveryAvailable } from "../../lib/delivery-config.js";
 import { reverseGeocode } from "../../lib/geocoding.js";
 import styles from "./checkout.module.css";
 
@@ -93,6 +93,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [minimumTotalInr, setMinimumTotalInr] = useState(MINIMUM_ORDER_TOTAL_INR);
   const [restaurantOpen, setRestaurantOpen] = useState(true);
+  const [deliveryRadiusKm, setDeliveryRadiusKm] = useState(DELIVERY_RADIUS_KM);
 
   const itemsById = useMemo(
     () => new Map(menu.flatMap((category) => category.items).map((item) => [item.id, item])),
@@ -112,7 +113,8 @@ export default function CheckoutPanel({ onOrderPlaced }) {
     appliedCoupon.code === couponCode.trim().toUpperCase();
   const discount = couponIsCurrent ? appliedCoupon.discountInr : 0;
   const total = subtotal - discount;
-  const serviceable = locationSelected && !locationBusy && isDeliveryAvailable(mapCenter, deliveryHub);
+  const serviceable = locationSelected && !locationBusy &&
+    isDeliveryAvailable(mapCenter, deliveryHub, deliveryRadiusKm);
   const canStartOrder = Boolean(
     session?.access_token && cartLoaded && lines.length &&
     !unavailable && total >= minimumTotalInr && policyAccepted &&
@@ -128,6 +130,10 @@ export default function CheckoutPanel({ onOrderPlaced }) {
         const minimum = Number(result.minimumOrderTotalInr);
         if (active && Number.isInteger(minimum) && minimum >= 0) setMinimumTotalInr(minimum);
         if (active) setRestaurantOpen(result.restaurantOpen !== false);
+        const radiusKm = Number(result.deliveryRadiusKm);
+        if (active && Number.isFinite(radiusKm) && radiusKm >= 1 && radiusKm <= 50) {
+          setDeliveryRadiusKm(radiusKm);
+        }
         const latitude = Number(result.kitchenLatitude);
         const longitude = Number(result.kitchenLongitude);
         if (active && Number.isFinite(latitude) && Number.isFinite(longitude)) {

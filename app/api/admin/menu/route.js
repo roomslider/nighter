@@ -1,6 +1,7 @@
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
 import { requireAdmin } from "../../../../lib/auth.js";
 import { jsonError, readJson } from "../../../../lib/http.js";
+import { handleCreateAdminMenuItem } from "../../../../lib/admin-menu.js";
 
 export const runtime = "nodejs";
 
@@ -25,6 +26,10 @@ export async function GET(request) {
     return jsonError("Could not load the menu.", 500);
   }
   return Response.json({ items: data }, { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST(request) {
+  return handleCreateAdminMenuItem(request, { requireAdmin, getSupabaseAdmin });
 }
 
 export async function PATCH(request) {
