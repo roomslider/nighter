@@ -4,6 +4,7 @@ import {
   DELIVERY_LOCATION_COOKIE,
   requiresDeliveryLocation
 } from "./lib/delivery-location.js";
+import { apiCorsHeaders } from "./lib/api-cors.js";
 
 function redirectToLogin(request, response) {
   const loginUrl = new URL("/login", request.url);
@@ -32,6 +33,25 @@ function redirectToLocation(request, response) {
 }
 
 export async function proxy(request) {
+  if (request.nextUrl.pathname.startsWith("/api/")) {
+    const origin = request.headers.get("origin");
+    const corsHeaders = apiCorsHeaders(origin);
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: corsHeaders ?? undefined
+      });
+    }
+
+    const response = NextResponse.next({ request });
+    if (corsHeaders) {
+      for (const [name, value] of Object.entries(corsHeaders)) {
+        response.headers.set(name, value);
+      }
+    }
+    return response;
+  }
+
   if (request.nextUrl.pathname === "/login") {
     return NextResponse.next({ request });
   }
@@ -91,5 +111,8 @@ export async function proxy(request) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)"]
+  matcher: [
+    "/api/:path*",
+    "/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)"
+  ]
 };
