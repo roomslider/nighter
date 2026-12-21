@@ -36,7 +36,7 @@ export async function GET(request) {
     return jsonError("Order history offset is invalid.", 400);
   }
   let query = supabase.from("orders")
-    .select("id,order_number,customer_id,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,delivery_notes,items,subtotal_inr,gross_subtotal_inr,base_subtotal_inr,markup_inr,commission_inr,kitchen_earning_inr,platform_earning_inr,discount_inr,coupon_code,delivery_fee_inr,total_inr,payment_method,payment_status,status,workflow_status,rejection_reason,refund_status,refund_reference,refund_note,refund_updated_at,cod_cash_status,cod_cash_received_at,kitchen_settlement_status,kitchen_settled_at,rider_earning_inr,rider_payout_status,rider_paid_at,assigned_rider_id,rider_assignment_mode,estimated_ready_at,delivery_otp_ciphertext,delivery_otp_iv,delivery_otp_tag,created_at,delivered_at")
+    .select("id,order_number,customer_id,customer_name,customer_phone,delivery_address,delivery_latitude,delivery_longitude,delivery_notes,items,subtotal_inr,gross_subtotal_inr,base_subtotal_inr,markup_inr,commission_inr,kitchen_earning_inr,platform_earning_inr,discount_inr,coupon_code,delivery_fee_inr,handling_fee_inr,total_inr,payment_method,payment_status,status,workflow_status,rejection_reason,refund_status,refund_reference,refund_note,refund_updated_at,cod_cash_status,cod_cash_received_at,kitchen_settlement_status,kitchen_settled_at,rider_earning_inr,rider_payout_status,rider_paid_at,assigned_rider_id,rider_assignment_mode,estimated_ready_at,delivery_otp_ciphertext,delivery_otp_iv,delivery_otp_tag,created_at,delivered_at")
     .order("created_at", { ascending: false });
   if (status === "active") {
     query = query.not("workflow_status", "in", `("${closedStatuses.join('","')}")`).limit(100);

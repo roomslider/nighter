@@ -9,9 +9,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart, useMenu } from "../app-providers";
 import { NativeStaff } from "../../lib/native-staff-plugin.js";
+import { walletCreditForOrder } from "../../lib/referral-wallet.js";
 import { getDefaultDeliveryAddress } from "../../lib/delivery-location.js";
 import OrderSummary from "./order-summary";
-import { MINIMUM_ORDER_TOTAL_INR } from "../../lib/order-pricing.js";
+import {
+  DELIVERY_FEE_INR,
+  FREE_DELIVERY_THRESHOLD_INR,
+  HANDLING_CHARGE_INR,
+  MINIMUM_ORDER_TOTAL_INR
+} from "../../lib/order-pricing.js";
 import { DELIVERY_HUB, isDeliveryAvailable } from "../../lib/delivery-config.js";
 import { reverseGeocode } from "../../lib/geocoding.js";
 import styles from "./checkout.module.css";
@@ -88,10 +94,21 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [couponMessage, setCouponMessage] = useState("");
   const [couponBusy, setCouponBusy] = useState(false);
+  const [walletBalanceInr, setWalletBalanceInr] = useState(0);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState("");
+  const [useWalletCredit, setUseWalletCredit] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [minimumTotalInr, setMinimumTotalInr] = useState(MINIMUM_ORDER_TOTAL_INR);
+  const [freeDeliveryThresholdInr, setFreeDeliveryThresholdInr] = useState(
+    FREE_DELIVERY_THRESHOLD_INR
+  );
+  const [deliveryFeeBelowThresholdInr, setDeliveryFeeBelowThresholdInr] = useState(
+    DELIVERY_FEE_INR
+  );
+  const [handlingChargeInr, setHandlingChargeInr] = useState(HANDLING_CHARGE_INR);
   const [restaurantOpen, setRestaurantOpen] = useState(true);
 
   const itemsById = useMemo(
@@ -111,8 +128,17 @@ export default function CheckoutPanel({ onOrderPlaced }) {
   const couponIsCurrent = appliedCoupon?.subtotalInr === subtotal &&
     appliedCoupon.code === couponCode.trim().toUpperCase();
   const discount = couponIsCurrent ? appliedCoupon.discountInr : 0;
-  const total = subtotal - discount;
-  const serviceable = locationSelected && !locationBusy && isDeliveryAvailable(mapCenter, deliveryHub);
+  const deliveryFeeInr = freeDeliveryThresholdInr > 0 &&
+    subtotal < freeDeliveryThresholdInr
+    ? deliveryFeeBelowThresholdInr
+    : 0;
+  const total = subtotal - discount + deliveryFeeInr + handlingChargeInr;
+  const walletCreditInr = useWalletCredit
+    ? walletCreditForOrder(walletBalanceInr, total)
+    : 0;
+  const payableTotal = total - walletCreditInr;
+  const serviceable = locationSelected && !locationBusy &&
+    isDeliveryAvailable(mapCenter, deliveryHub);
   const canStartOrder = Boolean(
     session?.access_token && cartLoaded && lines.length &&
     !unavailable && total >= minimumTotalInr && policyAccepted &&
@@ -127,6 +153,15 @@ export default function CheckoutPanel({ onOrderPlaced }) {
         if (!response.ok) throw new Error(result.error || "Could not load order settings.");
         const minimum = Number(result.minimumOrderTotalInr);
         if (active && Number.isInteger(minimum) && minimum >= 0) setMinimumTotalInr(minimum);
+        const freeThreshold = Number(result.freeDeliveryThresholdInr);
+        const belowThresholdFee = Number(result.deliveryFeeInr);
+        const handlingCharge = Number(result.handlingChargeInr);
+        if (active && [freeThreshold, belowThresholdFee, handlingCharge]
+          .every((amount) => Number.isInteger(amount) && amount >= 0)) {
+          setFreeDeliveryThresholdInr(freeThreshold);
+          setDeliveryFeeBelowThresholdInr(belowThresholdFee);
+          setHandlingChargeInr(handlingCharge);
+        }
         if (active) setRestaurantOpen(result.restaurantOpen !== false);
         const latitude = Number(result.kitchenLatitude);
         const longitude = Number(result.kitchenLongitude);
@@ -141,6 +176,32 @@ export default function CheckoutPanel({ onOrderPlaced }) {
       });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!session?.access_token) return;
+    let active = true;
+    setWalletLoading(true);
+    fetch("/api/wallet", {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      cache: "no-store"
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not load wallet.");
+      const balance = Number(result.balanceInr);
+      if (!Number.isInteger(balance) || balance < 0) {
+        throw new Error("Wallet balance returned an invalid amount.");
+      }
+      if (active) {
+        setWalletBalanceInr(balance);
+        setWalletError("");
+      }
+    }).catch((loadError) => {
+      if (active) setWalletError(loadError.message || "Could not load wallet.");
+    }).finally(() => {
+      if (active) setWalletLoading(false);
+    });
+    return () => { active = false; };
+  }, [session]);
 
   useEffect(() => {
     let active = true;
@@ -592,6 +653,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
       },
       paymentMethod: "cod",
       couponCode: couponIsCurrent ? appliedCoupon.code : "",
+      useWalletCredit,
       items: lines.map(({ line }) => ({
         id: line.id,
         quantity: line.quantity,
@@ -697,7 +759,16 @@ export default function CheckoutPanel({ onOrderPlaced }) {
             toggleAddon={toggleAddon}
             subtotal={subtotal}
             discount={discount}
+            deliveryFee={deliveryFeeInr}
+            handlingCharge={handlingChargeInr}
             total={total}
+            payableTotal={payableTotal}
+            walletCreditInr={walletCreditInr}
+            walletBalanceInr={walletBalanceInr}
+            walletLoading={walletLoading}
+            walletError={walletError}
+            useWalletCredit={useWalletCredit}
+            onWalletCreditChange={setUseWalletCredit}
             couponCode={couponCode}
             onCouponChange={updateCoupon}
             onApplyCoupon={applyCoupon}
@@ -739,7 +810,7 @@ export default function CheckoutPanel({ onOrderPlaced }) {
         {toast && <div className={styles.toast} role="alert">{toast}</div>}
 
         <div className={styles.stickyBar}>
-          <span>Total <strong>{formatCurrency(total)}</strong></span>
+          <span>Total <strong>{formatCurrency(payableTotal)}</strong></span>
           {session ? (
             <button type="button" disabled={!canStartOrder} onClick={openLocationPopup}>
               {busy ? "Placing order…" : "Place order"}

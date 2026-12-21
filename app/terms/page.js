@@ -20,7 +20,8 @@ export default function TermsPage() {
         Placing an order creates an order request; an order ID alone does not mean the restaurant
         has accepted it. Items are subject to availability. A ₹29 delivery fee applies when the
         items subtotal before coupon discounts is below ₹199; delivery is free at ₹199 or above.
-        The total payable amount is shown at checkout before you place the order.
+        A handling charge may also apply and will be shown separately at checkout. The total
+        payable amount is shown before you place your order.
       </p>
       <h2>Cancellation and order issues</h2>
       <p>

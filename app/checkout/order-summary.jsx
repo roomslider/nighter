@@ -9,7 +9,16 @@ export default function OrderSummary({
   toggleAddon,
   subtotal,
   discount,
+  deliveryFee,
+  handlingCharge,
   total,
+  payableTotal,
+  walletCreditInr,
+  walletBalanceInr,
+  walletLoading,
+  walletError,
+  useWalletCredit,
+  onWalletCreditChange,
   couponCode,
   onCouponChange,
   onApplyCoupon,
@@ -108,8 +117,29 @@ export default function OrderSummary({
         <h2>Bill summary</h2>
         <div><span>Item total</span><strong>₹{subtotal}</strong></div>
         {discount > 0 && <div><span>Discount</span><strong>−₹{discount}</strong></div>}
-        <div className={styles.grandTotal}><span>Grand total</span><strong>₹{total}</strong></div>
-        <p className={styles.deliveryHint}>Delivery is included in item pricing.</p>
+        <div>
+          <span>Delivery fee</span>
+          <strong>{deliveryFee === 0 ? "Free" : `₹${deliveryFee}`}</strong>
+        </div>
+        <div><span>Handling charge</span><strong>₹{handlingCharge}</strong></div>
+        <label className={styles.walletToggle}>
+          <input
+            type="checkbox"
+            checked={useWalletCredit}
+            disabled={walletLoading || walletBalanceInr <= 0}
+            onChange={(event) => onWalletCreditChange(event.target.checked)}
+          />
+          <span>
+            Use wallet credit
+            <small>
+              {walletLoading ? "Loading balance…" : `Available ₹${walletBalanceInr}`}
+            </small>
+          </span>
+        </label>
+        {walletError && <p role="status">{walletError}</p>}
+        {walletCreditInr > 0 && <div><span>Wallet credit</span><strong>−₹{walletCreditInr}</strong></div>}
+        <div className={styles.grandTotal}><span>To pay</span><strong>₹{payableTotal ?? total}</strong></div>
+        <p className={styles.deliveryHint}>All charges are shown before your order is placed.</p>
       </section>
 
       <p className={styles.deliveryHint}>Payment: cash on delivery</p>

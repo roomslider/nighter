@@ -5,7 +5,11 @@ import { jsonError, readJson } from "../../../lib/http.js";
 import { getSupabaseAdmin } from "../../../lib/supabase-admin.js";
 import { notifyCustomerOrderStatusSafely } from "../../../lib/customer-push.js";
 import { notifyPendingKitchenOrders } from "../../../lib/kitchen-notifications.js";
-import { orderEarningsForItems } from "../../../lib/order-pricing.js";
+import {
+  deliveryFeeForSubtotal,
+  deliveryPricingFromSettings,
+  orderEarningsForItems
+} from "../../../lib/order-pricing.js";
 import { couponDiscountInr, isCouponActive, normalizeCouponCode } from "../../../lib/coupons.js";
 import { canTransition, updateOrderWorkflow, workflowStatus } from "../../../lib/order-workflow.js";
 import { MINIMUM_ORDER_TOTAL_INR } from "../../../lib/order-pricing.js";
@@ -62,6 +66,7 @@ export async function POST(request) {
   const longitude = input.deliveryLocation?.longitude;
   const paymentMethod = input.paymentMethod;
   const requestedCouponCode = input.couponCode;
+  const requestedWalletUsage = input.useWalletCredit;
   if (requestedCouponCode !== undefined && requestedCouponCode !== null &&
       typeof requestedCouponCode !== "string") {
     return jsonError("Coupon code must be text.", 400);
@@ -83,6 +88,9 @@ export async function POST(request) {
     return jsonError("Choose your delivery location on the map.", 400);
   }
   if (paymentMethod !== "cod") return jsonError("Cash on delivery is the only available payment method right now.", 400);
+  if (requestedWalletUsage !== undefined && typeof requestedWalletUsage !== "boolean") {
+    return jsonError("Wallet usage must be enabled or disabled.", 400);
+  }
   if (typeof requestedCouponCode === "string" && requestedCouponCode.trim() && !couponCode) {
     return jsonError("Coupon code format is invalid.", 400);
   }
@@ -116,7 +124,7 @@ export async function POST(request) {
 
   const { data: existingOrder, error: existingError } = await supabase
     .from("orders")
-    .select("id,customer_id,order_number,status,workflow_status,payment_status,payment_method,total_inr,razorpay_order_id,notification_status")
+    .select("id,customer_id,order_number,status,workflow_status,payment_status,payment_method,total_inr,wallet_credit_inr,razorpay_order_id,notification_status")
     .eq("idempotency_key", idempotencyKey)
     .maybeSingle();
   if (existingError) {
@@ -141,6 +149,7 @@ export async function POST(request) {
     .select("key,value")
     .in("key", [
       "minimum_order_total",
+      "free_delivery_threshold_inr", "delivery_fee_inr", "handling_charge_inr",
       "kitchen_commission_percent", "rider_share_percent", "platform_share_percent", "restaurant_open"
     ]);
   if (settingsError) {
@@ -189,7 +198,9 @@ export async function POST(request) {
   }
 
   const grossSubtotal = orderItems.reduce((sum, item) => sum + item.line_total_inr, 0);
-  const deliveryFee = 0;
+  const deliveryPricing = deliveryPricingFromSettings(settings);
+  const deliveryFee = deliveryFeeForSubtotal(grossSubtotal, deliveryPricing);
+  const handlingFee = deliveryPricing.handlingChargeInr;
   let discount = 0;
   if (couponCode) {
     const { data: coupon, error: couponError } = await supabase
@@ -208,7 +219,7 @@ export async function POST(request) {
     discount = couponDiscountInr(coupon, grossSubtotal);
   }
   const subtotal = grossSubtotal - discount;
-  const total = subtotal + deliveryFee;
+  const total = subtotal + deliveryFee + handlingFee;
   const configuredMinimum = Number(settings.minimum_order_total);
   const minimumTotalInr = Number.isInteger(configuredMinimum) && configuredMinimum >= 0
     ? configuredMinimum
@@ -217,7 +228,8 @@ export async function POST(request) {
     return jsonError(`The minimum order total is ₹${minimumTotalInr}.`, 422, {
       amountToMinimum: minimumTotalInr - total,
       subtotal,
-      deliveryFee
+      deliveryFee,
+      handlingFee
     });
   }
   const earnings = orderEarningsForItems(
@@ -276,11 +288,13 @@ export async function POST(request) {
     commission_inr: earnings.commissionInr,
     kitchen_earning_inr: earnings.kitchenEarningInr,
     rider_earning_inr: earnings.riderEarningInr,
-    platform_earning_inr: earnings.platformEarningInr,
+    platform_earning_inr: earnings.platformEarningInr + handlingFee,
     discount_inr: discount,
     coupon_code: couponCode || null,
     delivery_fee_inr: deliveryFee,
+    handling_fee_inr: handlingFee,
     total_inr: total,
+    wallet_credit_inr: 0,
     payment_method: paymentMethod,
     payment_status: paymentMethod === "razorpay" ? "pending" : "not_required",
     status: paymentMethod === "razorpay" ? "pending_payment" : "placed",
@@ -298,22 +312,38 @@ export async function POST(request) {
     notification_status: "pending"
   };
 
-  const { data: savedOrder, error: insertError } = await supabase
-    .from("orders")
-    .insert(order)
-    .select("id,order_number,status,workflow_status,payment_status,payment_method,total_inr,razorpay_order_id,notification_status")
-    .single();
+  const { data: savedOrderData, error: insertError } = await supabase.rpc(
+    "place_order_with_wallet",
+    { p_order: order, p_use_wallet: requestedWalletUsage === true }
+  );
   if (insertError) {
     if (insertError.code === "23505") {
       const { data: concurrentOrder, error: concurrentError } = await supabase
         .from("orders")
-        .select("id,customer_id,order_number,status,workflow_status,payment_status,payment_method,total_inr,razorpay_order_id,notification_status")
+        .select("id,customer_id,order_number,status,workflow_status,payment_status,payment_method,total_inr,wallet_credit_inr,razorpay_order_id,notification_status")
         .eq("idempotency_key", idempotencyKey)
         .maybeSingle();
       if (!concurrentError && concurrentOrder) return existingOrderResponse(concurrentOrder, user);
     }
+    if (insertError.message?.includes("wallet_balance_changed")) {
+      return jsonError("Your wallet balance changed. Refresh checkout and try again.", 409);
+    }
     console.error("Could not save the order:", insertError.message);
     return jsonError("Could not save the order. Please retry.", 500);
+  }
+  const savedOrderId = savedOrderData?.id;
+  if (typeof savedOrderId !== "string") {
+    console.error("The order wallet transaction returned no order ID.");
+    return jsonError("Could not save the order. Please retry.", 500);
+  }
+  const { data: savedOrder, error: savedOrderError } = await supabase
+    .from("orders")
+    .select("id,order_number,status,workflow_status,payment_status,payment_method,total_inr,wallet_credit_inr,razorpay_order_id,notification_status")
+    .eq("id", savedOrderId)
+    .single();
+  if (savedOrderError || !savedOrder) {
+    console.error("Could not load the saved order:", savedOrderError?.message);
+    return jsonError("Order saved, but its confirmation could not be loaded.", 500);
   }
 
   const { error: eventError } = await supabase.from("order_status_events").insert({
@@ -369,7 +399,7 @@ export async function GET(request) {
 
   const { data, error } = await supabase
     .from("orders")
-    .select("id,customer_id,order_number,customer_name,customer_phone,delivery_address,items,subtotal_inr,gross_subtotal_inr,discount_inr,coupon_code,delivery_fee_inr,total_inr,payment_method,payment_status,status,workflow_status,rejection_reason,refund_status,created_at,delivery_latitude,delivery_longitude,estimated_ready_at,delivery_otp_ciphertext,delivery_otp_iv,delivery_otp_tag,order_status_events(status,note,created_at),order_reviews(id)")
+    .select("id,customer_id,order_number,customer_name,customer_phone,delivery_address,items,subtotal_inr,gross_subtotal_inr,discount_inr,coupon_code,delivery_fee_inr,handling_fee_inr,total_inr,wallet_credit_inr,payment_method,payment_status,status,workflow_status,rejection_reason,refund_status,created_at,delivery_latitude,delivery_longitude,estimated_ready_at,delivery_otp_ciphertext,delivery_otp_iv,delivery_otp_tag,order_status_events(status,note,created_at),order_reviews(id)")
     .eq("customer_id", user.id)
     .order("created_at", { ascending: false })
     .limit(50);

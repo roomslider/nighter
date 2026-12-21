@@ -16,9 +16,10 @@ export default function DeliveryPage() {
       </p>
       <h2>Delivery and handoff</h2>
       <p>
-        Delivery is included in the item prices shown in the menu; no separate delivery fee is
-        added at checkout. Nighters arranges delivery using its riders. Keep your phone available
-        and provide accurate delivery instructions so the rider can complete the handoff.
+        A ₹29 delivery fee applies when the items subtotal before coupon discounts is below ₹199;
+        delivery is free at ₹199 or above. Any handling charge is shown separately at checkout.
+        Nighters arranges delivery using its riders. Keep your phone available and provide accurate
+        delivery instructions so the rider can complete the handoff.
       </p>
       <h2>Delays or delivery problems</h2>
       <p>

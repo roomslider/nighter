@@ -34,7 +34,7 @@ export async function GET(request) {
     const supabase = getSupabaseAdmin();
     const { data: orders, error: orderError } = await supabase
       .from("orders")
-      .select("id,order_number,total_inr,delivery_fee_inr,payment_method,base_subtotal_inr,commission_inr,kitchen_earning_inr,platform_earning_inr,rider_earning_inr,workflow_status,delivered_at")
+      .select("id,order_number,total_inr,delivery_fee_inr,handling_fee_inr,payment_method,base_subtotal_inr,commission_inr,kitchen_earning_inr,platform_earning_inr,rider_earning_inr,workflow_status,delivered_at")
       .eq("workflow_status", "delivered")
       .gte("delivered_at", bounds.start)
       .lt("delivered_at", bounds.end);
@@ -51,6 +51,7 @@ export async function GET(request) {
       foodSalesInr: total(delivered, "total_inr"),
       commissionInr: total(delivered, "commission_inr"),
       deliveryFeeInr: total(delivered, "delivery_fee_inr"),
+      handlingChargeInr: total(delivered, "handling_fee_inr"),
       kitchenSalesInr: total(delivered, "base_subtotal_inr"),
       kitchenEarningsInr: total(delivered, "kitchen_earning_inr"),
       riderEarningsInr: riderEarnings,

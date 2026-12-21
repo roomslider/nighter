@@ -3,6 +3,11 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useCart, useMenu } from "../app-providers";
+import {
+  DELIVERY_FEE_INR,
+  FREE_DELIVERY_THRESHOLD_INR,
+  HANDLING_CHARGE_INR
+} from "../../lib/order-pricing.js";
 import styles from "./cart.module.css";
 
 const DEFAULT_MINIMUM_TOTAL = 99;
@@ -17,6 +22,11 @@ export default function CartPanel({ onCheckout }) {
   const menu = useMenu();
   const { cart, setQuantity, toggleAddon, removeItem } = useCart();
   const [minimumTotal, setMinimumTotal] = useState(DEFAULT_MINIMUM_TOTAL);
+  const [deliveryPricing, setDeliveryPricing] = useState({
+    freeDeliveryThresholdInr: FREE_DELIVERY_THRESHOLD_INR,
+    deliveryFeeInr: DELIVERY_FEE_INR,
+    handlingChargeInr: HANDLING_CHARGE_INR
+  });
   useEffect(() => {
     let active = true;
     fetch("/api/settings", { cache: "no-store" })
@@ -24,6 +34,17 @@ export default function CartPanel({ onCheckout }) {
       .then((settings) => {
         const minimum = Number(settings.minimumOrderTotalInr);
         if (active && Number.isInteger(minimum) && minimum >= 0) setMinimumTotal(minimum);
+        const freeDeliveryThresholdInr = Number(settings.freeDeliveryThresholdInr);
+        const deliveryFeeInr = Number(settings.deliveryFeeInr);
+        const handlingChargeInr = Number(settings.handlingChargeInr);
+        if (active && [freeDeliveryThresholdInr, deliveryFeeInr, handlingChargeInr]
+          .every((amount) => Number.isInteger(amount) && amount >= 0)) {
+          setDeliveryPricing({
+            freeDeliveryThresholdInr,
+            deliveryFeeInr,
+            handlingChargeInr
+          });
+        }
       })
       .catch(() => {});
     return () => { active = false; };
@@ -39,8 +60,16 @@ export default function CartPanel({ onCheckout }) {
       ? amount + priceFor(item, line) * line.quantity
       : amount, 0);
   const itemCount = lines.reduce((amount, { line }) => amount + line.quantity, 0);
-  const total = itemCount ? subtotal : 0;
+  const deliveryFee = subtotal < deliveryPricing.freeDeliveryThresholdInr
+    ? deliveryPricing.deliveryFeeInr
+    : 0;
+  const handlingCharge = itemCount ? deliveryPricing.handlingChargeInr : 0;
+  const total = itemCount ? subtotal + deliveryFee + handlingCharge : 0;
   const remaining = Math.max(0, minimumTotal - total);
+  const freeDeliveryRemaining = Math.max(
+    0,
+    deliveryPricing.freeDeliveryThresholdInr - subtotal
+  );
 
   const suggestedBundle = useMemo(() => {
     if (!remaining) return null;
@@ -113,6 +142,22 @@ export default function CartPanel({ onCheckout }) {
           <span style={{ width: `${minimumTotal ? Math.min(total / minimumTotal * 100, 100) : 100}%` }} />
         </div>
       </section>
+      {itemCount > 0 && deliveryPricing.freeDeliveryThresholdInr > 0 &&
+        deliveryPricing.deliveryFeeInr > 0 && (
+          <section className={styles.minimum} aria-label="Free delivery progress">
+            <p>{freeDeliveryRemaining
+              ? `Add ₹${freeDeliveryRemaining} more for free delivery.`
+              : "Free delivery unlocked!"}</p>
+            <div className={styles.progress}>
+              <span style={{
+                width: `${Math.min(
+                  subtotal / deliveryPricing.freeDeliveryThresholdInr * 100,
+                  100
+                )}%`
+              }} />
+            </div>
+          </section>
+        )}
 
       {!itemCount ? (
         <p className={styles.empty}>Your cart is empty. Add something tasty to get started.</p>
@@ -218,6 +263,13 @@ export default function CartPanel({ onCheckout }) {
 
             <section className={styles.summary} aria-label="Order total">
               <div><span>Items subtotal</span><strong>₹{subtotal}</strong></div>
+              <div>
+                <span>Delivery fee</span>
+                <strong className={deliveryFee === 0 ? styles.freeDelivery : undefined}>
+                  {deliveryFee === 0 ? "Free" : `₹${deliveryFee}`}
+                </strong>
+              </div>
+              <div><span>Handling charge</span><strong>₹{handlingCharge}</strong></div>
               <div className={styles.total}><span>Total</span><strong>₹{total}</strong></div>
             </section>
           </div>

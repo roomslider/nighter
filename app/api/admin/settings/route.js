@@ -1,7 +1,10 @@
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin.js";
 import { requireAdmin } from "../../../../lib/auth.js";
 import { jsonError, readJson } from "../../../../lib/http.js";
-import { MINIMUM_ORDER_TOTAL_INR } from "../../../../lib/order-pricing.js";
+import {
+  deliveryPricingFromSettings,
+  MINIMUM_ORDER_TOTAL_INR
+} from "../../../../lib/order-pricing.js";
 
 export const runtime = "nodejs";
 
@@ -9,6 +12,11 @@ function validCoordinate(value, fallback, min, max) {
   if (value === null || value === undefined || value === "") return fallback;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= min && parsed <= max ? parsed : fallback;
+}
+
+function validReferralBonus(value) {
+  const bonus = Number(value);
+  return Number.isInteger(bonus) && bonus >= 0 && bonus <= 100000 ? bonus : 0;
 }
 
 export async function GET(request) {
@@ -21,6 +29,8 @@ export async function GET(request) {
       .select("key,value")
       .in("key", [
         "minimum_order_total",
+        "free_delivery_threshold_inr", "delivery_fee_inr", "handling_charge_inr",
+        "referral_bonus_inr",
         "kitchen_commission_percent", "rider_share_percent",
         "platform_share_percent", "rider_acceptance_timeout_seconds",
         "admin_alert_interval_seconds", "restaurant_open",
@@ -28,11 +38,14 @@ export async function GET(request) {
       ]);
     if (error) throw error;
     const values = Object.fromEntries((data || []).map(({ key, value }) => [key, value]));
+    const deliveryPricing = deliveryPricingFromSettings(values);
     const minimum = Number(values.minimum_order_total);
     const fallbackLatitude = validCoordinate(process.env.NEXT_PUBLIC_KITCHEN_LATITUDE, 22.6952336, -90, 90);
     const fallbackLongitude = validCoordinate(process.env.NEXT_PUBLIC_KITCHEN_LONGITUDE, 75.8658768, -180, 180);
     return Response.json({
       minimumOrderTotalInr: Number.isInteger(minimum) && minimum >= 0 ? minimum : MINIMUM_ORDER_TOTAL_INR,
+      ...deliveryPricing,
+      referralBonusInr: validReferralBonus(values.referral_bonus_inr),
       kitchenCommissionPercent: Number(values.kitchen_commission_percent ?? 30),
       riderSharePercent: Number(values.rider_share_percent ?? 50),
       platformSharePercent: Number(values.platform_share_percent ?? 50),
@@ -61,6 +74,26 @@ export async function PATCH(request) {
     }
     updates.push(["minimum_order_total", minimum]);
   }
+  for (const [field, key] of [
+    ["freeDeliveryThresholdInr", "free_delivery_threshold_inr"],
+    ["deliveryFeeInr", "delivery_fee_inr"],
+    ["handlingChargeInr", "handling_charge_inr"]
+  ]) {
+    if (input[field] === undefined) continue;
+    const amount = Number(input[field]);
+    if (!Number.isInteger(amount) || amount < 0 || amount > 100000) {
+      return jsonError(`${field} must be a whole amount from ₹0 to ₹100,000.`, 400);
+    }
+    updates.push([key, amount]);
+  }
+  if (input.referralBonusInr !== undefined) {
+    const bonus = Number(input.referralBonusInr);
+    if (!Number.isInteger(bonus) || bonus < 0 || bonus > 100000) {
+      return jsonError("Referral bonus must be a whole amount from ₹0 to ₹100,000.", 400);
+    }
+    updates.push(["referral_bonus_inr", bonus]);
+  }
+
   for (const [field, key] of [
     ["kitchenCommissionPercent", "kitchen_commission_percent"],
     ["riderSharePercent", "rider_share_percent"],
