@@ -1,6 +1,10 @@
 import { requireCustomer } from "../../../lib/auth.js";
 import { jsonError, readJson } from "../../../lib/http.js";
 import { getSupabaseAdmin } from "../../../lib/supabase-admin.js";
+import {
+  normalizeReferralCode,
+  normalizeUsernameInput
+} from "../../../lib/referral-wallet.js";
 
 export const runtime = "nodejs";
 
@@ -80,7 +84,7 @@ export async function GET(request) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from("customer_profiles")
-      .select("username,full_name,phone,age,addresses")
+      .select("username,full_name,phone,age,addresses,referral_code,referred_by,profile_completed_at")
       .eq("id", user.id)
       .maybeSingle();
     if (error) throw error;
@@ -108,7 +112,10 @@ export async function POST(request) {
   const fullName = clean(input.fullName || input.name, 80);
   const phone = normalizePhone(input.phone);
   const age = input.age === "" || input.age == null ? null : Number(input.age);
-  const username = clean(input.username, 30).toLowerCase();
+  const username = normalizeUsernameInput(input.username);
+  const requestedReferral = input.referralCode == null || input.referralCode === ""
+    ? ""
+    : normalizeReferralCode(input.referralCode);
   const addresses = normalizeAddresses(input.addresses);
   if (fullName.length < 2) return jsonError("Enter your name.", 400);
   if (!phone) return jsonError("Enter a valid 10-digit Indian mobile number.", 400);
@@ -116,27 +123,34 @@ export async function POST(request) {
   if (age !== null && (!Number.isInteger(age) || age < 13 || age > 120)) {
     return jsonError("Enter a valid age.", 400);
   }
-  if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(username)) {
-    return jsonError("Username must be 3-30 characters and use letters, numbers, dots, hyphens or underscores.", 400);
+  if (!username || username.length > 40) {
+    return jsonError("Enter a username.", 400);
+  }
+  if (input.referralCode != null && input.referralCode !== "" && !requestedReferral) {
+    return jsonError("Enter a valid referral code.", 400);
+  }
+  if (!(user.phone_confirmed_at || user.email_confirmed_at)) {
+    return jsonError("Verify your account before completing your profile.", 403);
   }
 
   try {
     const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from("customer_profiles")
-      .upsert({
-        id: user.id,
-        username,
-        full_name: fullName,
-        phone,
-        age,
-        addresses,
-        updated_at: new Date().toISOString()
-      }, { onConflict: "id" })
-      .select("username,full_name,phone,age,addresses")
-      .single();
+    const { data, error } = await supabase.rpc("complete_customer_profile", {
+      p_user_id: user.id,
+      p_username: username,
+      p_full_name: fullName,
+      p_phone: phone,
+      p_age: age,
+      p_addresses: addresses,
+      p_referral_code: requestedReferral || null
+    });
     if (error) {
       if (error.code === "23505") return jsonError("That username is already taken.", 409);
+      if (error.message?.includes("username_immutable")) return jsonError("Your username cannot be changed.", 409);
+      if (error.message?.includes("referral_code_invalid")) return jsonError("That referral code is not valid.", 400);
+      if (error.message?.includes("referral_self_not_allowed")) return jsonError("You cannot use your own referral code.", 400);
+      if (error.message?.includes("profile_unverified")) return jsonError("Verify your account before completing your profile.", 403);
+      if (error.message?.includes("username_invalid")) return jsonError("Username must be 3-24 letters, numbers or underscores.", 400);
       throw error;
     }
     return Response.json({ profile: data });
@@ -164,7 +178,7 @@ export async function PATCH(request) {
     const supabase = getSupabaseAdmin();
     const { data: current, error: loadError } = await supabase
       .from("customer_profiles")
-      .select("id,username,full_name,phone,age,addresses")
+      .select("id,username,full_name,phone,age,addresses,referral_code,referred_by,profile_completed_at")
       .eq("id", user.id)
       .maybeSingle();
     if (loadError) throw loadError;
@@ -205,6 +219,41 @@ export async function PATCH(request) {
       }
     }
 
+    if (!current?.profile_completed_at) {
+      const username = normalizeUsernameInput(input.username);
+      const requestedReferral = input.referralCode == null || input.referralCode === ""
+        ? ""
+        : normalizeReferralCode(input.referralCode);
+      if (!username || username.length > 40) {
+        return jsonError("Choose a username to finish setting up your profile.", 400);
+      }
+      if (input.referralCode != null && input.referralCode !== "" && !requestedReferral) {
+        return jsonError("Enter a valid referral code.", 400);
+      }
+      if (!(user.phone_confirmed_at || user.email_confirmed_at)) {
+        return jsonError("Verify your account before completing your profile.", 403);
+      }
+      const { data, error } = await supabase.rpc("complete_customer_profile", {
+        p_user_id: user.id,
+        p_username: username,
+        p_full_name: fullName,
+        p_phone: phone,
+        p_age: current?.age ?? null,
+        p_addresses: nextAddresses,
+        p_referral_code: requestedReferral || null
+      });
+      if (error) {
+        if (error.code === "23505") return jsonError("That username is already taken.", 409);
+        if (error.message?.includes("referral_code_invalid")) return jsonError("That referral code is not valid.", 400);
+        if (error.message?.includes("referral_self_not_allowed")) return jsonError("You cannot use your own referral code.", 400);
+        if (error.message?.includes("username_immutable")) return jsonError("Your username cannot be changed.", 409);
+        if (error.message?.includes("profile_unverified")) return jsonError("Verify your account before completing your profile.", 403);
+        if (error.message?.includes("username_invalid")) return jsonError("Username must be 3-24 letters, numbers or underscores.", 400);
+        throw error;
+      }
+      return Response.json({ profile: data });
+    }
+
     const profileValues = {
       full_name: fullName,
       phone,
@@ -216,7 +265,7 @@ export async function PATCH(request) {
         .from("customer_profiles")
         .update(profileValues)
         .eq("id", user.id)
-        .select("username,full_name,phone,age,addresses")
+        .select("username,full_name,phone,age,addresses,referral_code,referred_by,profile_completed_at")
         .single()
       : supabase
         .from("customer_profiles")
@@ -226,7 +275,7 @@ export async function PATCH(request) {
           age: null,
           ...profileValues
         })
-        .select("username,full_name,phone,age,addresses")
+        .select("username,full_name,phone,age,addresses,referral_code,referred_by,profile_completed_at")
         .single();
     const { data, error } = await save;
     if (error) {

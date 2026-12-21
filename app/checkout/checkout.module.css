@@ -256,6 +256,11 @@
 .bill > div { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
 .bill > div strong { color: var(--text); }
 .bill .grandTotal { margin-top: 3px; padding-top: 10px; border-top: 1px solid #302b3b; color: var(--text); font-size: 15px; font-weight: 800; }
+.walletToggle { display: flex; align-items: flex-start; gap: 9px; padding: 9px 0; color: var(--text); font-size: 13px; }
+.walletToggle input { width: 17px; height: 17px; margin: 1px 0 0; accent-color: var(--orange); }
+.walletToggle span { display: grid; gap: 3px; }
+.walletToggle small { color: var(--muted); font-size: 11px; }
+.bill > p[role="status"] { margin: 0; color: var(--muted); font-size: 12px; }
 
 .paymentMethods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; padding: 0; border: 0; }
 .paymentMethods legend { grid-column: 1 / -1; margin-bottom: 8px; color: var(--muted); font-size: 12px; font-weight: 700; }

@@ -15,7 +15,7 @@ const ADDRESS_TYPES = [
   ["other", "Other"]
 ];
 const EMPTY_ADDRESS = { type: "home", label: "Home", flatRoom: "", area: "", landmark: "", isDefault: true };
-const EMPTY_PROFILE = { username: "", fullName: "", phone: "", age: "", addresses: [EMPTY_ADDRESS] };
+const EMPTY_PROFILE = { username: "", referralCode: "", profileCompleted: false, fullName: "", phone: "", age: "", addresses: [EMPTY_ADDRESS] };
 
 export default function ProfilePanel() {
   const router = useRouter();
@@ -77,6 +77,8 @@ export default function ProfilePanel() {
         const defaultIndex = addresses.findIndex((address) => address.isDefault);
         const nextProfile = {
           username: body.profile?.username || "",
+          referralCode: "",
+          profileCompleted: Boolean(body.profile?.profile_completed_at),
           fullName: body.profile?.full_name || body.account.name || "",
           phone: body.profile?.phone || body.account.phone || "",
           age: body.profile?.age ?? "",
@@ -87,12 +89,7 @@ export default function ProfilePanel() {
         };
         setProfile(nextProfile);
         setSavedProfile(nextProfile);
-        setEditingProfile(!Boolean(
-          body.profile?.username ||
-          body.profile?.full_name ||
-          body.profile?.phone ||
-          body.profile?.addresses?.length
-        ));
+        setEditingProfile(!Boolean(body.profile?.profile_completed_at));
       }
     }).catch((error) => {
       if (active) setMessage(error.message);
@@ -127,6 +124,8 @@ export default function ProfilePanel() {
       if (!response.ok) throw new Error(body.error || "Could not save profile.");
       const nextProfile = {
         username: body.profile.username,
+        referralCode: "",
+        profileCompleted: Boolean(body.profile.profile_completed_at),
         fullName: body.profile.full_name,
         phone: body.profile.phone,
         age: body.profile.age ?? "",
@@ -225,6 +224,7 @@ export default function ProfilePanel() {
           <nav className={styles.orderLinks} aria-label="Order pages">
             <Link href="/current-order">Current order</Link>
             <Link href="/account">Order history</Link>
+            <Link href="/wallet">Wallet</Link>
           </nav>
           {!profileReady ? (
             <p className="portal-muted" role="status">Loading your profile…</p>
@@ -243,14 +243,28 @@ export default function ProfilePanel() {
                   </label>
                   <label className={styles.profileField}>
                     Username
-                    <input required autoComplete="username" autoCapitalize="none" spellCheck="false" minLength={3} maxLength={30} pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*" value={profile.username} onChange={(event) => setProfile({ ...profile, username: event.target.value.toLowerCase() })} />
+                    <input required autoComplete="username" autoCapitalize="none" spellCheck="false" minLength={3} maxLength={24} pattern="[a-zA-Z0-9_]{3,24}" readOnly={profile.profileCompleted} value={profile.username} onChange={(event) => setProfile({ ...profile, username: event.target.value.toLowerCase() })} />
                   </label>
                   <label className={styles.profileField}>
                     Age (optional)
                     <input type="number" min="13" max="120" value={profile.age} onChange={(event) => setProfile({ ...profile, age: event.target.value })} />
                   </label>
                 </div>
-                <p className={styles.usernameHint}>Usernames must be unique; use 3–30 letters, numbers, dots, hyphens or underscores.</p>
+                <p className={styles.usernameHint}>Usernames are unique and permanent; use 3–24 letters, numbers or underscores.</p>
+                {!profile.profileCompleted && (
+                  <label className={styles.profileField}>
+                    Referral code (optional)
+                    <input
+                      autoCapitalize="characters"
+                      autoComplete="off"
+                      maxLength={40}
+                      pattern="[a-zA-Z0-9]{3,40}"
+                      value={profile.referralCode}
+                      onChange={(event) => setProfile({ ...profile, referralCode: event.target.value.toUpperCase() })}
+                    />
+                    <span className={styles.usernameHint}>Enter a friend's code during your first profile setup; both of you receive the same promotional wallet credit.</span>
+                  </label>
+                )}
                 <section className={styles.addressSection} aria-labelledby="saved-addresses-title">
                   <div className={styles.addressHeader}>
                     <div>

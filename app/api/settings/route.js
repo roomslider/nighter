@@ -1,6 +1,9 @@
 import { getSupabaseAdmin } from "../../../lib/supabase-admin.js";
 import { jsonError } from "../../../lib/http.js";
-import { MINIMUM_ORDER_TOTAL_INR } from "../../../lib/order-pricing.js";
+import {
+  deliveryPricingFromSettings,
+  MINIMUM_ORDER_TOTAL_INR
+} from "../../../lib/order-pricing.js";
 
 export const runtime = "nodejs";
 
@@ -18,17 +21,22 @@ export async function GET() {
       .select("key,value")
       .in("key", [
         "minimum_order_total",
+        "free_delivery_threshold_inr", "delivery_fee_inr", "handling_charge_inr",
+        "referral_bonus_inr",
         "kitchen_commission_percent", "rider_share_percent",
         "platform_share_percent", "rider_acceptance_timeout_seconds", "restaurant_open",
         "kitchen_latitude", "kitchen_longitude"
       ]);
     if (error) throw error;
     const values = Object.fromEntries((data || []).map(({ key, value }) => [key, value]));
+    const deliveryPricing = deliveryPricingFromSettings(values);
     const minimum = Number(values.minimum_order_total);
     const fallbackLatitude = validCoordinate(process.env.NEXT_PUBLIC_KITCHEN_LATITUDE, 22.6952336, -90, 90);
     const fallbackLongitude = validCoordinate(process.env.NEXT_PUBLIC_KITCHEN_LONGITUDE, 75.8658768, -180, 180);
     return Response.json({
       minimumOrderTotalInr: Number.isInteger(minimum) && minimum >= 0 ? minimum : MINIMUM_ORDER_TOTAL_INR,
+      ...deliveryPricing,
+      referralBonusInr: validReferralBonus(values.referral_bonus_inr),
       kitchenCommissionPercent: Number(values.kitchen_commission_percent ?? 30),
       riderSharePercent: Number(values.rider_share_percent ?? 50),
       platformSharePercent: Number(values.platform_share_percent ?? 50),
@@ -42,6 +50,8 @@ export async function GET() {
     return Response.json(
       {
         minimumOrderTotalInr: MINIMUM_ORDER_TOTAL_INR,
+        ...deliveryPricingFromSettings(),
+        referralBonusInr: 0,
         kitchenCommissionPercent: 30,
         riderSharePercent: 50,
         platformSharePercent: 50,
@@ -53,4 +63,8 @@ export async function GET() {
       { headers: { "Cache-Control": "no-store" } }
     );
   }
+}
+function validReferralBonus(value) {
+  const bonus = Number(value);
+  return Number.isInteger(bonus) && bonus >= 0 && bonus <= 100000 ? bonus : 0;
 }
